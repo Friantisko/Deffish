@@ -150,8 +150,6 @@ class Searcher:
             ]
         else:
             # While in check, the side must consider all legal evasions.
-            if qply >= MAX_QUIESCENCE_PLY:
-                return stand_pat
             moves = self.ordered_moves(board)
 
         for move in moves:

@@ -10,7 +10,7 @@ from pathlib import Path
 import chess
 import chess.pgn
 
-from engine import choose_move
+from engine import Searcher, choose_move
 
 
 def create_evaluator(args):
@@ -130,11 +130,19 @@ def run_tests(model_path: str | None = None) -> None:
         rng=random.Random(1),
     )
     assert choice.move in board.legal_moves
+
+    checked = chess.Board("4k3/8/8/8/8/8/4R3/4K3 b - - 0 1")
+    assert checked.is_check()
+    checked_score = Searcher(evaluator=lambda _: 1234).quiescence(
+        checked, -1_000_000, 1_000_000, 0, 6
+    )
+    assert checked_score != 1234, "Quiescence must not stand pat while in check."
     print("All prototype checks passed.")
     print("Start-position legal moves: 20")
     print("Start-position perft depth 2: 400")
     print("Engine returns a legal move: yes")
     print("Checkmate detection: yes")
+    print("Quiescence check evasion at the ply limit: yes")
 
     if model_path:
         from neural_evaluator import NeuralValueEvaluator

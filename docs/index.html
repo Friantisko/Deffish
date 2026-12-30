@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111713">
+    <meta name="description" content="Play Deffish, a small experimental chess engine, right in your browser.">
+    <link rel="icon" href="data:,">
+    <title>Deffish — chess, with a little bite</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./style.css">
+    <script type="importmap">
+      {
+        "imports": {
+          "chess.js": "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm"
+        }
+      }
+    </script>
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Deffish home">
+          <span class="brand-mark" aria-hidden="true">♞</span>
+          <span>deffish<span class="brand-period">.</span></span>
+        </a>
+        <div class="topbar-note"><span class="live-dot"></span> EXPERIMENTAL CHESS ENGINE</div>
+        <a class="github-link" href="https://github.com/Friantisko/Deffish" target="_blank" rel="noreferrer">SOURCE <span aria-hidden="true">↗</span></a>
+      </header>
+
+      <section class="intro">
+        <div>
+          <p class="eyebrow">YOUR NEXT OPPONENT IS READY</p>
+          <h1>Make a move.<br><em>See what happens.</em></h1>
+        </div>
+        <p class="intro-copy">A curious little chess engine, built to learn.<br>Choose how it thinks, then take it on.</p>
+      </section>
+
+      <section class="play-layout" aria-label="Chess game">
+        <div class="board-column">
+          <div class="board-heading">
+            <div class="opponent">
+              <span class="avatar" aria-hidden="true">♟</span>
+              <div><strong id="opponent-name">Deffish</strong><span id="opponent-model">Classical model</span></div>
+            </div>
+            <div class="turn-badge" id="turn-badge"><span></span> YOUR TURN</div>
+          </div>
+          <div class="board-wrap">
+            <div class="eval-track" aria-label="Evaluation bar">
+              <div id="eval-fill"></div>
+              <span id="eval-label">0.0</span>
+            </div>
+            <div class="board-frame">
+              <div class="coordinates coordinates-left" id="rank-coordinates" aria-hidden="true"></div>
+              <div class="board" id="board" role="grid" aria-label="Chess board"></div>
+              <div class="coordinates coordinates-bottom" id="file-coordinates" aria-hidden="true"></div>
+            </div>
+          </div>
+          <div class="board-caption">
+            <span id="game-status" aria-live="polite">White to move. Good luck.</span>
+            <button class="text-button" id="flip-board" type="button" aria-label="Flip board">↻ <span>FLIP BOARD</span></button>
+          </div>
+        </div>
+
+        <aside class="control-panel">
+          <div class="panel-top">
+            <div>
+              <p class="eyebrow">THE SETUP</p>
+              <h2>Game room</h2>
+            </div>
+            <span class="room-number">NO. 001</span>
+          </div>
+
+          <label class="field-label" for="model-select">ENGINE MODEL</label>
+          <select id="model-select">
+            <option value="classical">Classical · handcrafted evaluation</option>
+            <option value="neural" disabled>Neural · trained value network (loading)</option>
+            <option value="hybrid" disabled>Hybrid · classical + neural (loading)</option>
+          </select>
+          <p class="field-hint">The neural model runs locally in your browser.</p>
+
+          <label class="field-label" for="side-select">PLAY AS</label>
+          <div class="side-picker">
+            <button type="button" class="side-choice is-active" data-side="w"><span class="mini-piece">♙</span> White</button>
+            <button type="button" class="side-choice" data-side="b"><span class="mini-piece">♟</span> Black</button>
+          </div>
+
+          <label class="field-label depth-label" for="depth-select">SEARCH DEPTH <span id="depth-note">QUICK</span></label>
+          <select id="depth-select">
+            <option value="1">1 ply · quick</option>
+            <option value="2" selected>2 ply · balanced</option>
+            <option value="3">3 ply · thoughtful</option>
+          </select>
+
+          <div class="panel-actions">
+            <button class="button button-primary" id="new-game" type="button"><span>＋</span> New game</button>
+            <button class="button button-secondary" id="undo-move" type="button">Undo</button>
+          </div>
+
+          <div class="analysis-card">
+            <div class="analysis-heading">
+              <div><p class="eyebrow">POSITION INSIGHT</p><h3>Board evaluation</h3></div>
+              <span class="analysis-icon" aria-hidden="true">⌁</span>
+            </div>
+            <div class="eval-readout"><strong id="eval-number">+0.0</strong><span id="eval-description">Even position</span></div>
+            <button class="analyze-button" id="analyze" type="button"><span>✦</span> Predict best move</button>
+            <div class="prediction" id="prediction" aria-live="polite">
+              <span class="prediction-label">BEST MOVE</span>
+              <strong id="best-move">—</strong>
+              <span id="best-move-detail">Ask Deffish to analyze the position</span>
+            </div>
+          </div>
+
+          <div class="moves-card">
+            <div class="moves-heading"><h3>Moves</h3><span id="move-count">0 plies</span></div>
+            <ol id="move-list" aria-label="Move history"><li class="empty-moves">Your game starts here.</li></ol>
+          </div>
+          <p class="disclaimer">A learning project, not a grandmaster. Have fun.</p>
+        </aside>
+      </section>
+      <footer><span>DEFFISH CHESS ENGINE</span><span>MADE FOR THE LOVE OF THE GAME <span class="footer-heart">♥</span></span></footer>
+    </main>
+  </body>
+</html>
