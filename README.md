@@ -5,12 +5,13 @@ evaluators. Play it in the browser, or use the Python command-line prototype.
 
 ## Play on GitHub Pages
 
-The `Deploy chess website` workflow exports the trained value network for the
-browser and publishes the site on pushes to `main`. Enable **Settings →
-Pages → Source: GitHub Actions** once, then open the Pages URL shown in the
-repository settings. The website supports click-to-move and drag-and-drop,
-playing as either color, move undo, board evaluation, and best-move prediction.
-The neural model runs locally in the browser; it is not a server-side service.
+The website is published directly from the repository root on `main`. In
+**Settings → Pages → Build and deployment**, select **Deploy from a branch**,
+then choose `main` and `/(root)`. The site supports click-to-move and
+drag-and-drop, playing as either color, move undo, board evaluation, and
+best-move prediction. The classical engine works without a generated model;
+the neural and hybrid options require exporting `model.json` with
+`chess_engine_prototype/export_web_model.py`.
 
 ## Run the Python engine
 
