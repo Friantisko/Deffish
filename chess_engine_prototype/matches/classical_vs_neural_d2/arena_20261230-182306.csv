@@ -1,0 +1,9 @@
+game,pair,opening,A_color,result,A_result,A_score,plies_including_opening,termination,opening_fen
+1,1,Ruy Lopez,White,1-0,win,1.0,53,CHECKMATE,r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 5
+2,1,Ruy Lopez,Black,0-1,win,1.0,44,CHECKMATE,r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 2 5
+3,2,Sicilian Defence,White,1-0,win,1.0,63,CHECKMATE,rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 0 6
+4,2,Sicilian Defence,Black,0-1,win,1.0,46,CHECKMATE,rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 0 6
+5,3,Queen's Gambit Declined,White,1-0,win,1.0,55,CHECKMATE,rnbq1rk1/ppp1bppp/4pn2/3p2B1/2PP4/2N1P3/PP3PPP/R2QKBNR w KQ - 1 6
+6,3,Queen's Gambit Declined,Black,0-1,win,1.0,88,CHECKMATE,rnbq1rk1/ppp1bppp/4pn2/3p2B1/2PP4/2N1P3/PP3PPP/R2QKBNR w KQ - 1 6
+7,4,French Defence,White,1/2-1/2,draw,0.5,40,THREEFOLD REPETITION,rnbqkb1r/pppn1ppp/4p3/3pP3/3P4/2N5/PPP2PPP/R1BQKBNR w KQkq - 1 5
+8,4,French Defence,Black,0-1,win,1.0,64,CHECKMATE,rnbqkb1r/pppn1ppp/4p3/3pP3/3P4/2N5/PPP2PPP/R1BQKBNR w KQkq - 1 5

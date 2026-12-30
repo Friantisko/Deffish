@@ -1,0 +1,44 @@
+[Event "Prototype Evaluator Comparison"]
+[Site "Local computer"]
+[Date "2026.12.30"]
+[Round "1"]
+[White "A (classical)"]
+[Black "B (hybrid)"]
+[Result "1-0"]
+[Termination "CHECKMATE"]
+
+1. Nf3 Nc6 2. Nc3 Nf6 3. h4 h5 4. e4 e5 5. d4 exd4 6. Nxd4 Nxd4 7. Qxd4 a5 8. f4 c5 9. Qc4 Bd6 10. a4 g6 11. Bd3 b6 12. Be3 Qe7 13. e5 Bb7 14. exd6 Qxe3+ 15. Kf1 Ne4 16. Bxe4 Qxf4+ 17. Ke2 Rh7 18. g3 Qe5 19. b3 f5 20. Qg8# 1-0
+
+[Event "Prototype Evaluator Comparison"]
+[Site "Local computer"]
+[Date "2026.12.30"]
+[Round "2"]
+[White "B (hybrid)"]
+[Black "A (classical)"]
+[Result "0-1"]
+[Termination "CHECKMATE"]
+
+1. Nf3 Nf6 2. Nc3 Nc6 3. a4 h5 4. h4 e5 5. e4 d5 6. exd5 Nxd5 7. Nxd5 Qxd5 8. c4 Qd8 9. Be2 f5 10. a5 Bd6 11. d4 Bb4+ 12. Bd2 Bxd2+ 13. Nxd2 Nxd4 14. Bxh5+ Kf8 15. Rh2 g5 16. g3 c5 17. b3 Be6 18. Ra3 b6 19. axb6 axb6 20. Rxa8 Qxa8 21. hxg5 e4 22. g6 Rg8 23. Rh4 Rh8 24. Rf4 Kg8 25. g4 Qb8 26. Rxf5 Nxf5 27. Nxe4 Nd4 28. Nd2 b5 29. cxb5 Qxb5 30. g7 Kxg7 31. Bf7 Rh1+ 32. Nf1 Qxf1+ 33. Kd2 Qxd1+ 34. Ke3 Re1+ 35. Kf4 Qxg4# 0-1
+
+[Event "Prototype Evaluator Comparison"]
+[Site "Local computer"]
+[Date "2026.12.30"]
+[Round "3"]
+[White "A (classical)"]
+[Black "B (hybrid)"]
+[Result "1-0"]
+[Termination "CHECKMATE"]
+
+1. Nf3 Nc6 2. Nc3 Nf6 3. h4 h5 4. e4 e5 5. d4 exd4 6. Nxd4 Nxd4 7. Qxd4 a5 8. f4 c5 9. Qc4 Bd6 10. a4 g6 11. Bd3 b6 12. Be3 Qe7 13. e5 Bb7 14. exd6 Qxe3+ 15. Kf1 Ne4 16. Bxe4 Qxf4+ 17. Ke2 Rh7 18. g3 Qe5 19. b3 f5 20. Qg8# 1-0
+
+[Event "Prototype Evaluator Comparison"]
+[Site "Local computer"]
+[Date "2026.12.30"]
+[Round "4"]
+[White "B (hybrid)"]
+[Black "A (classical)"]
+[Result "0-1"]
+[Termination "CHECKMATE"]
+
+1. Nf3 Nf6 2. Nc3 Nc6 3. a4 h5 4. h4 e5 5. e4 d5 6. exd5 Nxd5 7. Nxd5 Qxd5 8. c4 Qd8 9. Be2 f5 10. a5 Bd6 11. d4 Bb4+ 12. Bd2 Bxd2+ 13. Nxd2 Nxd4 14. Bxh5+ Kf8 15. Rh2 g5 16. g3 c5 17. b3 Be6 18. Ra3 b6 19. axb6 axb6 20. Rxa8 Qxa8 21. hxg5 e4 22. g6 Rg8 23. Rh4 Rh8 24. Rf4 Kg8 25. g4 Qb8 26. Rxf5 Nxf5 27. Nxe4 Nd4 28. Nd2 b5 29. cxb5 Qxb5 30. g7 Kxg7 31. Bf7 Rh1+ 32. Nf1 Qxf1+ 33. Kd2 Qxd1+ 34. Ke3 Re1+ 35. Kf4 Qxg4# 0-1
+
