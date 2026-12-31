@@ -15,8 +15,9 @@ const state = {
   targets: [],
   lastMove: null,
   hint: null,
-  model: "hybrid",
+  model: "v2",
   modelReady: false,
+  strongModelReady: false,
   busy: false,
 };
 
@@ -33,23 +34,22 @@ engineWorker.addEventListener("message", (event) => {
   const { id, type, result, error } = event.data;
   if (type === "ready") {
     state.modelReady = true;
-    for (const option of modelSelect.querySelectorAll('option[value="neural"], option[value="hybrid"]')) {
-      option.disabled = false;
-    }
-    modelSelect.querySelector('[value="neural"]').textContent = "Neural · StrongChessNet";
-    modelSelect.querySelector('[value="hybrid"]').textContent = "Hybrid · 80% neural + 20% material";
-    document.querySelector(".field-hint").textContent = "StrongChessNet runs locally in your browser.";
+    modelSelect.querySelector('[value="v2"]').textContent = "Chess Engine V2 · ONNX ready";
+    document.querySelector(".field-hint").textContent = "Chess Engine V2 runs locally in your browser.";
     render();
     if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
-    refreshEvaluation();
+    else refreshEvaluation();
     return;
   }
   if (type === "load-error") {
-    state.model = "classical";
-    modelSelect.value = "classical";
-    modelSelect.querySelector('[value="neural"]').textContent = "Neural · unavailable";
-    modelSelect.querySelector('[value="hybrid"]').textContent = "Hybrid · unavailable";
-    document.querySelector(".field-hint").textContent = `Neural model unavailable: ${error}`;
+    const option = modelSelect.querySelector('[value="v2"]');
+    option.textContent = "Chess Engine V2 · unavailable";
+    option.disabled = true;
+    document.querySelector(".field-hint").textContent = `Chess Engine V2 unavailable: ${error}`;
+    if (state.model === "v2") {
+      state.model = "classical";
+      modelSelect.value = "classical";
+    }
     render();
     if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
     return;
@@ -63,6 +63,17 @@ engineWorker.addEventListener("message", (event) => {
 
 engineWorker.addEventListener("error", (event) => {
   document.querySelector(".field-hint").textContent = `Engine worker error: ${event.message}`;
+  for (const request of engineRequests.values()) request.reject(new Error(event.message));
+  engineRequests.clear();
+  if (state.model === "v2") {
+    const option = modelSelect.querySelector('[value="v2"]');
+    option.textContent = "Chess Engine V2 · unavailable";
+    option.disabled = true;
+    state.model = "classical";
+    modelSelect.value = "classical";
+    render();
+    if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
+  }
 });
 
 function requestEngine(action, fen = game.fen(), depth = Number(depthSelect.value)) {
@@ -74,7 +85,12 @@ function requestEngine(action, fen = game.fen(), depth = Number(depthSelect.valu
 }
 
 function getModelLabel(mode = state.model) {
-  return ({ classical: "Classical model", neural: "Neural model", hybrid: "Hybrid model" })[mode];
+  return ({
+    classical: "Classical model",
+    neural: "StrongChessNet model",
+    hybrid: "StrongChessNet hybrid",
+    v2: "Chess Engine V2 · ONNX",
+  })[mode];
 }
 
 function squareName(row, col) {
@@ -234,7 +250,7 @@ async function refreshEvaluation() {
     updateEvaluation(staticEvaluation());
     return;
   }
-  if (!state.modelReady || game.isGameOver()) return;
+  if (!(state.model === "v2" ? state.modelReady : state.strongModelReady) || game.isGameOver()) return;
   const position = game.fen();
   const mode = state.model;
   try {
@@ -251,9 +267,11 @@ function render() {
   renderTurn();
   document.querySelector("#opponent-model").textContent = getModelLabel();
   document.querySelector("#undo-move").disabled = state.busy || game.history().length === 0;
+  modelSelect.disabled = state.busy;
   document.querySelector("#flip-board").disabled = state.busy;
   document.querySelectorAll(".side-choice").forEach((choice) => { choice.disabled = state.busy; });
-  analyzeButton.disabled = state.busy || (state.model !== "classical" && !state.modelReady);
+  analyzeButton.disabled = state.busy || (state.model === "v2" && !state.modelReady)
+    || ((state.model === "neural" || state.model === "hybrid") && !state.strongModelReady);
   if (game.isGameOver()) analyzeButton.disabled = true;
 }
 
@@ -291,7 +309,7 @@ function makePlayerMove(from, to) {
     state.selected = null;
     state.targets = [];
     state.hint = null;
-    refreshEvaluation();
+    if (game.isGameOver()) refreshEvaluation();
     render();
     if (!game.isGameOver()) window.setTimeout(playEngineMove, 80);
   } catch {
@@ -301,7 +319,8 @@ function makePlayerMove(from, to) {
 
 async function playEngineMove() {
   if (state.busy || game.isGameOver() || game.turn() === state.player) return;
-  if (state.model !== "classical" && !state.modelReady) return;
+  if ((state.model === "v2" && !state.modelReady)
+    || ((state.model === "neural" || state.model === "hybrid") && !state.strongModelReady)) return;
   state.busy = true;
   render();
   try {
@@ -401,7 +420,7 @@ document.querySelector("#load-position").addEventListener("click", () => {
     state.hint = null;
     document.querySelector("#best-move").textContent = "—";
     document.querySelector("#best-move-detail").textContent = "Ask Deffish to analyze the position";
-    refreshEvaluation();
+    if (game.turn() === state.player) refreshEvaluation();
     fenMessage.textContent = `Position loaded. ${game.turn() === "w" ? "White" : "Black"} to move.`;
     render();
     if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
@@ -417,7 +436,7 @@ document.querySelector("#undo-move").addEventListener("click", () => {
   state.targets = [];
   state.lastMove = null;
   state.hint = null;
-  refreshEvaluation();
+  if (game.turn() === state.player) refreshEvaluation();
   document.querySelector("#best-move").textContent = "—";
   document.querySelector("#best-move-detail").textContent = "Ask Deffish to analyze the position";
   render();
@@ -444,17 +463,33 @@ document.querySelectorAll(".side-choice").forEach((button) => {
     if (state.player === "b") window.setTimeout(playEngineMove, 80);
   });
 });
-modelSelect.addEventListener("change", () => {
+modelSelect.addEventListener("change", async () => {
   state.model = modelSelect.value;
   document.querySelector("#opponent-model").textContent = getModelLabel();
-  refreshEvaluation();
+  if ((state.model === "neural" || state.model === "hybrid") && !state.strongModelReady) {
+    state.busy = true;
+    document.querySelector(".field-hint").textContent = "Loading StrongChessNet locally…";
+    render();
+    try {
+      await requestEngine("load-strong");
+      state.strongModelReady = true;
+      document.querySelector(".field-hint").textContent = "StrongChessNet loaded locally.";
+    } catch (error) {
+      state.model = "classical";
+      modelSelect.value = "classical";
+      document.querySelector(".field-hint").textContent = `StrongChessNet unavailable: ${error.message}`;
+    } finally {
+      state.busy = false;
+    }
+  }
+  if (game.turn() === state.player) refreshEvaluation();
   document.querySelector("#best-move").textContent = "—";
   document.querySelector("#best-move-detail").textContent = "Model changed. Analyze this position.";
   render();
   if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
 });
 depthSelect.addEventListener("change", () => {
-  document.querySelector("#depth-note").textContent = ({ 1: "QUICK", 2: "BALANCED", 3: "THOUGHTFUL" })[depthSelect.value];
+  document.querySelector("#depth-note").textContent = ({ 2: "QUICK", 3: "BALANCED", 4: "SLOWER" })[depthSelect.value];
 });
 analyzeButton.addEventListener("click", analyze);
 

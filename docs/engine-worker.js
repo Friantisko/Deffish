@@ -1,12 +1,18 @@
 import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
+import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.mjs";
 
 const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
 const MATE = 100000;
 const MAX_QUIESCENCE_PLY = 3;
 const NEURAL_SHORTLIST_SIZE = 4;
+const ONNX_CACHE_LIMIT = 50000;
 let model = null;
 let weights = null;
 const neuralCache = new Map();
+const onnxEvalCache = new Map();
+let onnxSession = null;
+let onnxSessionPromise = null;
+let strongModelPromise = null;
 
 function tensor(name) {
   const item = model.tensors[name];
@@ -93,7 +99,7 @@ function encode(board) {
   return planes;
 }
 
-function neuralEvaluation(board) {
+function strongNetworkEvaluation(board) {
   const cacheKey = board.fen().split(" ").slice(0, 4).join(" ");
   const cached = neuralCache.get(cacheKey);
   if (cached !== undefined) return cached;
@@ -161,7 +167,7 @@ function classicalEvaluation(board) {
 
 function evaluate(board, mode) {
   if (mode === "classical") return classicalEvaluation(board);
-  const neural = neuralEvaluation(board);
+  const neural = strongNetworkEvaluation(board);
   if (mode === "neural") return neural;
   return Math.round(neural * 0.8 + materialEvaluation(board) * 0.2);
 }
@@ -256,7 +262,7 @@ function search(fen, mode, depth) {
   for (const candidate of shortlist) {
     playMove(board, candidate.move);
     const terminal = terminalScore(board, 1);
-    const neural = terminal === null ? -neuralEvaluation(board) : -terminal;
+    const neural = terminal === null ? -strongNetworkEvaluation(board) : -terminal;
     const material = terminal === null ? -materialEvaluation(board) : -terminal;
     candidate.score = mode === "neural" ? neural : Math.round(neural * 0.8 + material * 0.2);
     board.undo();
@@ -265,36 +271,174 @@ function search(fen, mode, depth) {
   return { move: shortlist[0].move, score: shortlist[0].score, nodes: counter.nodes, depth };
 }
 
-async function loadModel() {
-  const metadataResponse = await fetch("./model.json");
-  if (!metadataResponse.ok) throw new Error(`Model metadata returned ${metadataResponse.status}`);
-  model = await metadataResponse.json();
-  if (model.architecture !== "StrongChessNet-v1" || model.inputChannels !== 17 || model.blocks !== 6) {
-    throw new Error("Unsupported browser model format.");
+async function loadStrongModel() {
+  if (model) return;
+  if (strongModelPromise) return strongModelPromise;
+  strongModelPromise = (async () => {
+    const metadataResponse = await fetch("./model.json");
+    if (!metadataResponse.ok) throw new Error(`Model metadata returned ${metadataResponse.status}`);
+    model = await metadataResponse.json();
+    if (model.architecture !== "StrongChessNet-v1" || model.inputChannels !== 17 || model.blocks !== 6) {
+      throw new Error("Unsupported browser model format.");
+    }
+    const weightResponse = await fetch("./model.bin");
+    if (!weightResponse.ok) throw new Error(`Model weights returned ${weightResponse.status}`);
+    const buffer = await weightResponse.arrayBuffer();
+    weights = new Float32Array(buffer);
+    for (const [name, entry] of Object.entries(model.tensors)) {
+      if (entry.offset + entry.length > weights.length) throw new Error(`Invalid model tensor: ${name}`);
+    }
+    strongNetworkEvaluation(new Chess());
+  })();
+  try {
+    await strongModelPromise;
+  } catch (error) {
+    model = null;
+    weights = null;
+    strongModelPromise = null;
+    throw error;
   }
-  const weightResponse = await fetch("./model.bin");
-  if (!weightResponse.ok) throw new Error(`Model weights returned ${weightResponse.status}`);
-  const buffer = await weightResponse.arrayBuffer();
-  weights = new Float32Array(buffer);
-  for (const [name, entry] of Object.entries(model.tensors)) {
-    if (entry.offset + entry.length > weights.length) throw new Error(`Invalid model tensor: ${name}`);
-  }
-  neuralEvaluation(new Chess());
 }
 
-self.addEventListener("message", (event) => {
+async function loadOnnxModel() {
+  if (onnxSession) return;
+  if (onnxSessionPromise) return onnxSessionPromise;
+  onnxSessionPromise = (async () => {
+    ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+    ort.env.wasm.numThreads = 1;
+    const path = new URL("./models/chess_v2.onnx", import.meta.url).href;
+    const session = await ort.InferenceSession.create(path, {
+      executionProviders: ["wasm"],
+      graphOptimizationLevel: "all",
+    });
+    if (!session.inputNames.includes("board") || !session.outputNames.includes("eval")) {
+      throw new Error("The ONNX model must accept 'board' and return 'eval'.");
+    }
+    onnxSession = session;
+    await evaluateOnnxWhite(new Chess());
+    onnxEvalCache.clear();
+  })();
+  try {
+    await onnxSessionPromise;
+  } catch (error) {
+    onnxSession = null;
+    onnxSessionPromise = null;
+    throw error;
+  }
+}
+
+function encodeOnnxInput(board) {
+  const data = new Float32Array(17 * 64);
+  const matrix = board.board();
+  for (let row = 0; row < 8; row += 1) {
+    for (let col = 0; col < 8; col += 1) {
+      const piece = matrix[row][col];
+      if (!piece) continue;
+      const channel = (piece.color === "w" ? 0 : 6) + "pnbrqk".indexOf(piece.type);
+      data[channel * 64 + (7 - row) * 8 + col] = 1;
+    }
+  }
+  if (board.turn() === "w") data.fill(1, 12 * 64, 13 * 64);
+  const castling = board.fen().split(" ")[2];
+  for (const [channel, right] of [[13, "K"], [14, "Q"], [15, "k"], [16, "q"]]) {
+    if (castling.includes(right)) data.fill(1, channel * 64, (channel + 1) * 64);
+  }
+  return data;
+}
+
+function materialWhite(board) {
+  let score = 0;
+  for (const row of board.board()) {
+    for (const piece of row) {
+      if (!piece) continue;
+      score += (piece.color === "w" ? 1 : -1) * PIECE_VALUES[piece.type];
+    }
+  }
+  return score;
+}
+
+async function evaluateOnnxWhite(board) {
+  const key = board.fen();
+  const cached = onnxEvalCache.get(key);
+  if (cached !== undefined) return cached;
+  if (!onnxSession) throw new Error("Chess Engine V2 ONNX model is not loaded.");
+  const input = new ort.Tensor("float32", encodeOnnxInput(board), [1, 17, 8, 8]);
+  const outputs = await onnxSession.run({ board: input });
+  const raw = outputs.eval?.data?.[0];
+  if (!Number.isFinite(raw)) throw new Error("ONNX model returned an invalid evaluation.");
+  const clipped = Math.max(-0.995, Math.min(0.995, raw));
+  const neural = Math.atanh(clipped) * 400;
+  const score = Math.round(neural * 0.75 + materialWhite(board) * 0.25);
+  if (onnxEvalCache.size >= ONNX_CACHE_LIMIT) onnxEvalCache.clear();
+  onnxEvalCache.set(key, score);
+  return score;
+}
+
+async function searchOnnx(fen, depth) {
+  const board = new Chess(fen);
+  const maximizing = board.turn() === "w";
+  const moves = orderedMoves(board);
+  if (!moves.length) return null;
+  const searchCounter = { nodes: 0 };
+  const candidates = [];
+  for (const move of moves) {
+    playMove(board, move);
+    const score = -negamax(board, depth - 1, -Infinity, Infinity, 1, "classical", searchCounter);
+    board.undo();
+    candidates.push({ move, searchScore: score });
+  }
+
+  candidates.sort((a, b) => b.searchScore - a.searchScore);
+  const shortlist = candidates.slice(0, NEURAL_SHORTLIST_SIZE);
+  for (const candidate of shortlist) {
+    playMove(board, candidate.move);
+    const terminal = terminalScore(board, 1);
+    const whiteScore = terminal === null ? await evaluateOnnxWhite(board) : -terminal;
+    candidate.score = maximizing ? whiteScore : -whiteScore;
+    board.undo();
+  }
+  shortlist.sort((a, b) => b.score - a.score);
+  const best = shortlist[0];
+  return {
+    move: best.move,
+    score: best.score,
+    nodes: searchCounter.nodes + shortlist.length,
+    depth,
+  };
+}
+
+self.addEventListener("message", async (event) => {
   const { id, action, fen, mode, depth } = event.data;
   try {
+    if (action === "load-strong") {
+      await loadStrongModel();
+      self.postMessage({ id, result: true });
+      return;
+    }
     if (action === "search") {
-      self.postMessage({ id, result: search(fen, mode, depth) });
+      if (mode === "v2") {
+        await loadOnnxModel();
+        self.postMessage({ id, result: await searchOnnx(fen, depth) });
+      } else {
+        if (mode !== "classical") await loadStrongModel();
+        self.postMessage({ id, result: search(fen, mode, depth) });
+      }
     } else if (action === "evaluate") {
-      self.postMessage({ id, result: evaluate(new Chess(fen), mode) });
+      if (mode === "v2") {
+        await loadOnnxModel();
+        const board = new Chess(fen);
+        const whiteScore = await evaluateOnnxWhite(board);
+        self.postMessage({ id, result: board.turn() === "w" ? whiteScore : -whiteScore });
+      } else {
+        if (mode !== "classical") await loadStrongModel();
+        self.postMessage({ id, result: evaluate(new Chess(fen), mode) });
+      }
     }
   } catch (error) {
     self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
   }
 });
 
-loadModel()
+loadOnnxModel()
   .then(() => self.postMessage({ type: "ready" }))
   .catch((error) => self.postMessage({ type: "load-error", error: error.message }));

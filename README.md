@@ -9,14 +9,15 @@ The website is published from the `docs/` folder on `main`. In
 **Settings → Pages → Build and deployment**, select **Deploy from a branch**,
 then choose `main` and `/docs`. The site supports click-to-move and
 drag-and-drop, playing as either color, move undo, board evaluation,
-best-move prediction, and loading custom positions with FEN. StrongChessNet
-runs locally in a web worker, with neural, hybrid, and classical play modes.
-Hybrid mode blends the neural centipawn estimate (80%) with material (20%);
-the depth-3 alpha-beta/quiescence search uses MVV-LVA ordering and a classical
-search shortlist before the neural model re-ranks candidate moves, keeping the
-large network responsive in a browser. The checked-in
-`docs/model.json` and `docs/model.bin` are the browser-ready export of the
-provided StrongChessNet checkpoint. To regenerate them, run
+best-move prediction, and loading custom positions with FEN. The default
+**Chess Engine V2** mode loads `docs/models/chess_v2.onnx` in a web worker using
+ONNX Runtime Web. It converts the model's bounded output to centipawns, blends
+it with material (75% neural, 25% material), then uses depth-configurable
+alpha-beta/quiescence search to shortlist moves for neural re-ranking. The
+runtime's JavaScript module and WebAssembly are loaded from jsDelivr.
+Classical and StrongChessNet modes are also available. StrongChessNet uses the
+checked-in `docs/model.json` and `docs/model.bin`, exported from the provided
+checkpoint. To regenerate those exports, run
 `python export_web_model.py path/to/chess_resnet_eval.pt` from
 `chess_engine_prototype/`.
 To test a position, paste its FEN into **Test Position**, choose **Load**, and
