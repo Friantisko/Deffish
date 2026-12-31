@@ -88,6 +88,13 @@
             <button type="button" class="side-choice" data-side="b"><span class="mini-piece">♟</span> Black</button>
           </div>
 
+          <label class="field-label" for="fen-input">TEST POSITION (FEN)</label>
+          <div class="fen-controls">
+            <input id="fen-input" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a FEN position">
+            <button class="button button-secondary" id="load-position" type="button">Load</button>
+          </div>
+          <p class="field-hint" id="fen-message" aria-live="polite">Load a FEN to test a specific position.</p>
+
           <label class="field-label depth-label" for="depth-select">SEARCH DEPTH <span id="depth-note">QUICK</span></label>
           <select id="depth-select">
             <option value="1">1 ply · quick</option>
