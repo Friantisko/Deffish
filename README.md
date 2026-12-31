@@ -12,6 +12,9 @@ drag-and-drop, playing as either color, move undo, board evaluation,
 best-move prediction, and loading custom positions with FEN. The classical
 engine works without a generated model; the neural and hybrid options require
 exporting `model.json` with `chess_engine_prototype/export_web_model.py`.
+To test a position, paste its FEN into **Test Position**, choose **Load**, and
+select **Predict best move**. To play, choose a color and make moves on the
+board; Deffish replies automatically.
 
 ## Run the Python engine
 
