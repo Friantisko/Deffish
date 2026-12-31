@@ -23,6 +23,8 @@ const state = {
 const modelSelect = document.querySelector("#model-select");
 const depthSelect = document.querySelector("#depth-select");
 const analyzeButton = document.querySelector("#analyze");
+const fenInput = document.querySelector("#fen-input");
+const fenMessage = document.querySelector("#fen-message");
 
 function getModelLabel(mode = state.model) {
   return ({ classical: "Classical model", neural: "Neural model", hybrid: "Hybrid model" })[mode];
@@ -491,6 +493,24 @@ document.querySelector("#new-game").addEventListener("click", () => {
   document.querySelector("#best-move-detail").textContent = "Ask Deffish to analyze the position";
   render();
   if (state.player === "b") window.setTimeout(playEngineMove, 80);
+});
+document.querySelector("#load-position").addEventListener("click", () => {
+  if (state.busy) return;
+  try {
+    const position = new Chess(fenInput.value.trim());
+    game.load(position.fen());
+    state.selected = null;
+    state.targets = [];
+    state.lastMove = null;
+    state.hint = null;
+    document.querySelector("#best-move").textContent = "—";
+    document.querySelector("#best-move-detail").textContent = "Ask Deffish to analyze the position";
+    updateEvaluation(staticEvaluation());
+    fenMessage.textContent = `Position loaded. ${game.turn() === "w" ? "White" : "Black"} to move.`;
+    render();
+  } catch (error) {
+    fenMessage.textContent = `Invalid FEN: ${error.message}`;
+  }
 });
 document.querySelector("#undo-move").addEventListener("click", () => {
   if (state.busy || !game.history().length) return;

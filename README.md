@@ -5,13 +5,13 @@ evaluators. Play it in the browser, or use the Python command-line prototype.
 
 ## Play on GitHub Pages
 
-The website is published directly from the repository root on `main`. In
+The website is published from the `docs/` folder on `main`. In
 **Settings → Pages → Build and deployment**, select **Deploy from a branch**,
-then choose `main` and `/(root)`. The site supports click-to-move and
-drag-and-drop, playing as either color, move undo, board evaluation, and
-best-move prediction. The classical engine works without a generated model;
-the neural and hybrid options require exporting `model.json` with
-`chess_engine_prototype/export_web_model.py`.
+then choose `main` and `/docs`. The site supports click-to-move and
+drag-and-drop, playing as either color, move undo, board evaluation,
+best-move prediction, and loading custom positions with FEN. The classical
+engine works without a generated model; the neural and hybrid options require
+exporting `model.json` with `chess_engine_prototype/export_web_model.py`.
 
 ## Run the Python engine
 
