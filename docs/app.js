@@ -15,8 +15,8 @@ const state = {
   targets: [],
   lastMove: null,
   hint: null,
-  model: "classical",
-  modelData: null,
+  model: "hybrid",
+  modelReady: false,
   busy: false,
 };
 
@@ -25,6 +25,53 @@ const depthSelect = document.querySelector("#depth-select");
 const analyzeButton = document.querySelector("#analyze");
 const fenInput = document.querySelector("#fen-input");
 const fenMessage = document.querySelector("#fen-message");
+const engineWorker = new Worker("./engine-worker.js", { type: "module" });
+const engineRequests = new Map();
+let nextRequestId = 1;
+
+engineWorker.addEventListener("message", (event) => {
+  const { id, type, result, error } = event.data;
+  if (type === "ready") {
+    state.modelReady = true;
+    for (const option of modelSelect.querySelectorAll('option[value="neural"], option[value="hybrid"]')) {
+      option.disabled = false;
+    }
+    modelSelect.querySelector('[value="neural"]').textContent = "Neural · StrongChessNet";
+    modelSelect.querySelector('[value="hybrid"]').textContent = "Hybrid · 80% neural + 20% material";
+    document.querySelector(".field-hint").textContent = "StrongChessNet runs locally in your browser.";
+    render();
+    if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
+    refreshEvaluation();
+    return;
+  }
+  if (type === "load-error") {
+    state.model = "classical";
+    modelSelect.value = "classical";
+    modelSelect.querySelector('[value="neural"]').textContent = "Neural · unavailable";
+    modelSelect.querySelector('[value="hybrid"]').textContent = "Hybrid · unavailable";
+    document.querySelector(".field-hint").textContent = `Neural model unavailable: ${error}`;
+    render();
+    if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
+    return;
+  }
+  const request = engineRequests.get(id);
+  if (!request) return;
+  engineRequests.delete(id);
+  if (error) request.reject(new Error(error));
+  else request.resolve(result);
+});
+
+engineWorker.addEventListener("error", (event) => {
+  document.querySelector(".field-hint").textContent = `Engine worker error: ${event.message}`;
+});
+
+function requestEngine(action, fen = game.fen(), depth = Number(depthSelect.value)) {
+  return new Promise((resolve, reject) => {
+    const id = nextRequestId++;
+    engineRequests.set(id, { resolve, reject });
+    engineWorker.postMessage({ id, action, fen, mode: state.model, depth });
+  });
+}
 
 function getModelLabel(mode = state.model) {
   return ({ classical: "Classical model", neural: "Neural model", hybrid: "Hybrid model" })[mode];
@@ -130,7 +177,7 @@ function statusText() {
   return `${game.turn() === "w" ? "White" : "Black"} to move. Good luck.`;
 }
 
-function staticEvaluation(mode = state.model) {
+function staticEvaluation() {
   const fen = game.fen().split(" ");
   const turn = fen[1] === "w" ? "w" : "b";
   let whiteScore = 0;
@@ -153,172 +200,7 @@ function staticEvaluation(mode = state.model) {
       whiteScore += piece.color === "w" ? value : -value;
     }
   }
-  if (mode === "neural" || mode === "hybrid") {
-    if (!state.modelData) throw new Error("The browser neural model is still loading.");
-    const neural = Math.round(runNetwork(encodePosition(game), state.modelData) * 800);
-    const sideScore = turn === "w" ? whiteScore : -whiteScore;
-    return mode === "neural" ? neural : Math.round(sideScore * 0.75 + neural * 0.25);
-  }
   return turn === "w" ? whiteScore : -whiteScore;
-}
-
-function encodePosition(board) {
-  const planes = Array.from({ length: 18 }, () => new Float32Array(64));
-  const turn = board.turn();
-  const matrix = board.board();
-  for (let row = 0; row < 8; row += 1) {
-    for (let col = 0; col < 8; col += 1) {
-      const piece = matrix[row][col];
-      if (!piece) continue;
-      const ourPiece = piece.color === turn;
-      const orientedRow = turn === "w" ? row : 7 - row;
-      const plane = (ourPiece ? 0 : 6) + "pnbrqk".indexOf(piece.type);
-      planes[plane][orientedRow * 8 + col] = 1;
-    }
-  }
-  const castling = board.fen().split(" ")[2];
-  const usWhite = turn === "w";
-  planes[12].fill((usWhite ? castling.includes("K") : castling.includes("k")) ? 1 : 0);
-  planes[13].fill((usWhite ? castling.includes("Q") : castling.includes("q")) ? 1 : 0);
-  planes[14].fill((usWhite ? castling.includes("k") : castling.includes("K")) ? 1 : 0);
-  planes[15].fill((usWhite ? castling.includes("q") : castling.includes("Q")) ? 1 : 0);
-  const ep = board.fen().split(" ")[3];
-  if (ep !== "-") {
-    const col = "abcdefgh".indexOf(ep[0]);
-    const rank = Number(ep[1]) - 1;
-    const row = turn === "w" ? 7 - rank : rank;
-    planes[16][row * 8 + col] = 1;
-  }
-  planes[17].fill(Math.min(Number(board.fen().split(" ")[4]), 100) / 100);
-  return planes;
-}
-
-function convNorm(input, layer, activate = true) {
-  const { inChannels, outChannels, weight } = layer.conv;
-  const output = new Float32Array(outChannels * 64);
-  for (let out = 0; out < outChannels; out += 1) {
-    const outOffset = out * 64;
-    for (let y = 0; y < 8; y += 1) {
-      for (let x = 0; x < 8; x += 1) {
-        let sum = 0;
-        for (let channel = 0; channel < inChannels; channel += 1) {
-          const inputOffset = channel * 64;
-          const weightOffset = (out * inChannels + channel) * 9;
-          for (let ky = -1; ky <= 1; ky += 1) {
-            const iy = y + ky;
-            if (iy < 0 || iy > 7) continue;
-            for (let kx = -1; kx <= 1; kx += 1) {
-              const ix = x + kx;
-              if (ix >= 0 && ix < 8) sum += input[inputOffset + iy * 8 + ix] * weight[weightOffset + (ky + 1) * 3 + kx + 1];
-            }
-          }
-        }
-        output[outOffset + y * 8 + x] = sum;
-      }
-    }
-  }
-  const { groups, epsilon, weight: scale, bias } = layer.norm;
-  const perGroup = outChannels / groups;
-  for (let group = 0; group < groups; group += 1) {
-    let mean = 0;
-    const start = group * perGroup * 64;
-    const end = start + perGroup * 64;
-    for (let i = start; i < end; i += 1) mean += output[i];
-    mean /= end - start;
-    let variance = 0;
-    for (let i = start; i < end; i += 1) {
-      const delta = output[i] - mean;
-      variance += delta * delta;
-    }
-    const inverseStd = 1 / Math.sqrt(variance / (end - start) + epsilon);
-    for (let channel = group * perGroup; channel < (group + 1) * perGroup; channel += 1) {
-      const offset = channel * 64;
-      for (let i = 0; i < 64; i += 1) {
-        const normalized = (output[offset + i] - mean) * inverseStd * scale[channel] + bias[channel];
-        output[offset + i] = activate ? Math.max(0, normalized) : normalized;
-      }
-    }
-  }
-  return output;
-}
-
-function linear(input, layer, outputSize) {
-  const result = new Float32Array(outputSize);
-  const inputSize = input.length;
-  for (let out = 0; out < outputSize; out += 1) {
-    let sum = layer.bias[out];
-    const offset = out * inputSize;
-    for (let i = 0; i < inputSize; i += 1) sum += input[i] * layer.weight[offset + i];
-    result[out] = sum;
-  }
-  return result;
-}
-
-function runNetwork(input, model) {
-  let output = convNorm(input.flatMap((plane) => Array.from(plane)), model.stem);
-  for (const block of model.blocks) {
-    const first = convNorm(output, block.first);
-    const second = convNorm(first, block.second, false);
-    for (let i = 0; i < output.length; i += 1) output[i] = Math.max(0, output[i] + second[i]);
-  }
-  const pooled = new Float32Array(model.channels);
-  for (let channel = 0; channel < model.channels; channel += 1) {
-    let sum = 0;
-    for (let i = 0; i < 64; i += 1) sum += output[channel * 64 + i];
-    pooled[channel] = sum / 64;
-  }
-  const hidden = linear(pooled, model.hidden, 64);
-  for (let i = 0; i < hidden.length; i += 1) hidden[i] = Math.max(0, hidden[i]);
-  return Math.tanh(linear(hidden, model.output, 1)[0]);
-}
-
-function terminalScore(ply) {
-  if (game.isCheckmate()) return -MATE + ply;
-  if (game.isDraw()) return 0;
-  return null;
-}
-
-function playMove(move) {
-  const specification = { from: move.from, to: move.to };
-  if (move.promotion) specification.promotion = move.promotion;
-  return game.move(specification);
-}
-
-function negamax(depth, alpha, beta, ply, mode) {
-  const terminal = terminalScore(ply);
-  if (terminal !== null) return terminal;
-  if (depth <= 0) return staticEvaluation(mode);
-  const moves = game.moves({ verbose: true });
-  let best = -Infinity;
-  for (const move of moves) {
-    playMove(move);
-    const score = -negamax(depth - 1, -beta, -alpha, ply + 1, mode);
-    game.undo();
-    best = Math.max(best, score);
-    alpha = Math.max(alpha, score);
-    if (alpha >= beta) break;
-  }
-  return best;
-}
-
-function searchPosition(mode, depth) {
-  const moves = game.moves({ verbose: true });
-  if (!moves.length) return null;
-  const searchDepth = mode === "classical" ? depth : Math.min(depth, 1);
-  let best = -Infinity;
-  let bestMove = null;
-  let alpha = -Infinity;
-  for (const move of moves) {
-    playMove(move);
-    const score = -negamax(searchDepth - 1, -Infinity, -alpha, 1, mode);
-    game.undo();
-    if (score > best) {
-      best = score;
-      bestMove = move;
-    }
-    alpha = Math.max(alpha, score);
-  }
-  return { move: bestMove, score: best, nodes: moves.length };
 }
 
 function scoreText(score, mode) {
@@ -326,14 +208,14 @@ function scoreText(score, mode) {
     const moves = Math.max(1, Math.ceil((MATE - Math.abs(score)) / 2));
     return `${score > 0 ? "Mate" : "Mated"} in ${moves}`;
   }
-  if (mode === "neural") return `${score >= 0 ? "+" : ""}${(score / 800).toFixed(2)} model`;
-  if (mode === "hybrid") return `${score >= 0 ? "+" : ""}${(score / 100).toFixed(1)} blend`;
+  if (mode === "neural") return `${score >= 0 ? "+" : ""}${Math.round(score)} cp`;
+  if (mode === "hybrid") return `${score >= 0 ? "+" : ""}${(score / 100).toFixed(1)}`;
   return `${score >= 0 ? "+" : ""}${(score / 100).toFixed(1)}`;
 }
 
 function evalDescription(score, mode) {
   if (Math.abs(score) > MATE - 1000) return score > 0 ? "Winning by force" : "Losing by force";
-  if (mode === "neural") return score > 90 ? "Model favors side to move" : score < -90 ? "Model favors opponent" : "Model sees an even game";
+  if (mode === "neural") return score > 90 ? "Model favors side to move" : score < -90 ? "Model favors opponent" : "Model sees an even position";
   return score > 150 ? "Advantage, side to move" : score < -150 ? "Advantage, opponent" : "Even position";
 }
 
@@ -347,6 +229,22 @@ function updateEvaluation(score = 0, mode = state.model) {
   document.querySelector("#eval-description").textContent = evalDescription(score, mode);
 }
 
+async function refreshEvaluation() {
+  if (state.model === "classical") {
+    updateEvaluation(staticEvaluation());
+    return;
+  }
+  if (!state.modelReady || game.isGameOver()) return;
+  const position = game.fen();
+  const mode = state.model;
+  try {
+    const score = await requestEngine("evaluate", position);
+    if (game.fen() === position && state.model === mode) updateEvaluation(score, mode);
+  } catch (error) {
+    document.querySelector("#game-status").textContent = `Evaluation error: ${error.message}`;
+  }
+}
+
 function render() {
   renderBoard();
   renderHistory();
@@ -355,7 +253,7 @@ function render() {
   document.querySelector("#undo-move").disabled = state.busy || game.history().length === 0;
   document.querySelector("#flip-board").disabled = state.busy;
   document.querySelectorAll(".side-choice").forEach((choice) => { choice.disabled = state.busy; });
-  analyzeButton.disabled = state.busy || (state.model !== "classical" && !state.modelData);
+  analyzeButton.disabled = state.busy || (state.model !== "classical" && !state.modelReady);
   if (game.isGameOver()) analyzeButton.disabled = true;
 }
 
@@ -393,7 +291,7 @@ function makePlayerMove(from, to) {
     state.selected = null;
     state.targets = [];
     state.hint = null;
-    updateEvaluation(staticEvaluation());
+    refreshEvaluation();
     render();
     if (!game.isGameOver()) window.setTimeout(playEngineMove, 80);
   } catch {
@@ -401,61 +299,59 @@ function makePlayerMove(from, to) {
   }
 }
 
-function playEngineMove() {
+async function playEngineMove() {
   if (state.busy || game.isGameOver() || game.turn() === state.player) return;
-  if (game.isGameOver()) return;
+  if (state.model !== "classical" && !state.modelReady) return;
   state.busy = true;
   render();
-  window.setTimeout(() => {
-    try {
-      const depth = Number(depthSelect.value);
-      const result = searchPosition(state.model, depth);
-      if (!result?.move) return;
-      const move = playMove(result.move);
-      state.lastMove = [move.from, move.to];
-      state.hint = null;
-      updateEvaluation(-result.score, state.model);
-      document.querySelector("#best-move").textContent = move.san;
-      const depthNote = state.model === "classical" ? "" : " · neural search capped at 1 ply";
-      document.querySelector("#best-move-detail").textContent = `Deffish played · ${scoreText(result.score, state.model)} · ${result.nodes} root moves${depthNote}`;
-    } catch (error) {
-      document.querySelector("#game-status").textContent = `Engine error: ${error.message}`;
-    } finally {
-      state.busy = false;
-      render();
-    }
-  }, 50);
+  try {
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+    const result = await requestEngine("search");
+    if (!result?.move) return;
+    const specification = { from: result.move.from, to: result.move.to };
+    if (result.move.promotion) specification.promotion = result.move.promotion;
+    const move = game.move(specification);
+    state.lastMove = [move.from, move.to];
+    state.hint = null;
+    updateEvaluation(-result.score, state.model);
+    document.querySelector("#best-move").textContent = move.san;
+    document.querySelector("#best-move-detail").textContent =
+      `Deffish played · ${scoreText(result.score, state.model)} · ${result.nodes.toLocaleString()} nodes at depth ${result.depth}`;
+  } catch (error) {
+    document.querySelector("#game-status").textContent = `Engine error: ${error.message}`;
+  } finally {
+    state.busy = false;
+    render();
+  }
 }
 
-function analyze() {
+async function analyze() {
   if (state.busy || game.isGameOver()) return;
   state.busy = true;
   analyzeButton.textContent = "Analyzing position…";
   render();
-  window.setTimeout(() => {
-    try {
-      const result = searchPosition(state.model, Number(depthSelect.value));
-      if (!result) {
-        document.querySelector("#best-move").textContent = "—";
-        document.querySelector("#best-move-detail").textContent = "No legal moves";
-        updateEvaluation(0);
-      } else {
-        const san = game.moves({ verbose: true }).find((move) => move.from === result.move.from && move.to === result.move.to)?.san || result.move.san;
-        state.hint = [result.move.from, result.move.to];
-        document.querySelector("#best-move").textContent = san;
-        const depthNote = state.model === "classical" ? "" : " · neural search capped at 1 ply";
-        document.querySelector("#best-move-detail").textContent = `${scoreText(result.score, state.model)} · ${result.nodes} root moves${depthNote}`;
-        updateEvaluation(result.score, state.model);
-      }
-    } catch (error) {
-      document.querySelector("#best-move").textContent = "Unavailable";
-      document.querySelector("#best-move-detail").textContent = error.message;
-    } finally {
-      state.busy = false;
-      analyzeButton.innerHTML = "<span>✦</span> Predict best move";
-      render();
+  try {
+    const result = await requestEngine("search");
+    if (!result) {
+      document.querySelector("#best-move").textContent = "—";
+      document.querySelector("#best-move-detail").textContent = "No legal moves";
+      updateEvaluation(0);
+    } else {
+      const san = game.moves({ verbose: true }).find((move) => move.from === result.move.from && move.to === result.move.to)?.san || result.move.san;
+      state.hint = [result.move.from, result.move.to];
+      document.querySelector("#best-move").textContent = san;
+      document.querySelector("#best-move-detail").textContent =
+        `${scoreText(result.score, state.model)} · ${result.nodes.toLocaleString()} nodes at depth ${result.depth}`;
+      updateEvaluation(result.score, state.model);
     }
-  }, 50);
+  } catch (error) {
+    document.querySelector("#best-move").textContent = "Unavailable";
+    document.querySelector("#best-move-detail").textContent = error.message;
+  } finally {
+    state.busy = false;
+    analyzeButton.innerHTML = "<span>✦</span> Predict best move";
+    render();
+  }
 }
 
 boardElement.addEventListener("click", (event) => {
@@ -505,9 +401,10 @@ document.querySelector("#load-position").addEventListener("click", () => {
     state.hint = null;
     document.querySelector("#best-move").textContent = "—";
     document.querySelector("#best-move-detail").textContent = "Ask Deffish to analyze the position";
-    updateEvaluation(staticEvaluation());
+    refreshEvaluation();
     fenMessage.textContent = `Position loaded. ${game.turn() === "w" ? "White" : "Black"} to move.`;
     render();
+    if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
   } catch (error) {
     fenMessage.textContent = `Invalid FEN: ${error.message}`;
   }
@@ -520,7 +417,7 @@ document.querySelector("#undo-move").addEventListener("click", () => {
   state.targets = [];
   state.lastMove = null;
   state.hint = null;
-  updateEvaluation(staticEvaluation());
+  refreshEvaluation();
   document.querySelector("#best-move").textContent = "—";
   document.querySelector("#best-move-detail").textContent = "Ask Deffish to analyze the position";
   render();
@@ -550,7 +447,7 @@ document.querySelectorAll(".side-choice").forEach((button) => {
 modelSelect.addEventListener("change", () => {
   state.model = modelSelect.value;
   document.querySelector("#opponent-model").textContent = getModelLabel();
-  updateEvaluation(staticEvaluation());
+  refreshEvaluation();
   document.querySelector("#best-move").textContent = "—";
   document.querySelector("#best-move-detail").textContent = "Model changed. Analyze this position.";
   render();
@@ -561,26 +458,5 @@ depthSelect.addEventListener("change", () => {
 });
 analyzeButton.addEventListener("click", analyze);
 
-async function loadBrowserModel() {
-  const neuralOption = modelSelect.querySelector('[value="neural"]');
-  const hybridOption = modelSelect.querySelector('[value="hybrid"]');
-  try {
-    const response = await fetch("./model.json");
-    if (!response.ok) throw new Error(`Model file returned ${response.status}`);
-    const data = await response.json();
-    if (data.architecture !== "ValueNetwork-v1" || data.encoderVersion !== 1) throw new Error("Unsupported browser model format");
-    state.modelData = data;
-    neuralOption.disabled = false;
-    hybridOption.disabled = false;
-    neuralOption.textContent = "Neural · trained value network";
-    hybridOption.textContent = "Hybrid · classical + neural";
-  } catch (error) {
-    neuralOption.textContent = "Neural · unavailable";
-    hybridOption.textContent = "Hybrid · unavailable";
-    document.querySelector(".field-hint").textContent = `Neural model unavailable: ${error.message}`;
-  }
-}
-
 updateEvaluation(0);
 render();
-loadBrowserModel();

@@ -77,10 +77,10 @@
           <label class="field-label" for="model-select">ENGINE MODEL</label>
           <select id="model-select">
             <option value="classical">Classical · handcrafted evaluation</option>
-            <option value="neural" disabled>Neural · trained value network (loading)</option>
-            <option value="hybrid" disabled>Hybrid · classical + neural (loading)</option>
+            <option value="neural" disabled>Neural · StrongChessNet (loading)</option>
+            <option value="hybrid" selected disabled>Hybrid · 80% neural + 20% material (loading)</option>
           </select>
-          <p class="field-hint">The neural model runs locally in your browser.</p>
+          <p class="field-hint">Loading StrongChessNet into your browser…</p>
 
           <label class="field-label" for="side-select">PLAY AS</label>
           <div class="side-picker">
@@ -95,11 +95,11 @@
           </div>
           <p class="field-hint" id="fen-message" aria-live="polite">Load a FEN to test a specific position.</p>
 
-          <label class="field-label depth-label" for="depth-select">SEARCH DEPTH <span id="depth-note">QUICK</span></label>
+          <label class="field-label depth-label" for="depth-select">SEARCH DEPTH <span id="depth-note">THOUGHTFUL</span></label>
           <select id="depth-select">
             <option value="1">1 ply · quick</option>
             <option value="2" selected>2 ply · balanced</option>
-            <option value="3">3 ply · thoughtful</option>
+            <option value="3" selected>3 ply · thoughtful</option>
           </select>
 
           <div class="panel-actions">
