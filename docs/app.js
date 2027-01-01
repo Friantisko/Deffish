@@ -4,7 +4,6 @@ const PIECES = {
   K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
   k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟",
 };
-const VALUES = { p: 100, n: 320, b: 335, r: 500, q: 900, k: 0 };
 const MATE = 100000;
 const boardElement = document.querySelector("#board");
 const game = new Chess();
@@ -15,14 +14,12 @@ const state = {
   targets: [],
   lastMove: null,
   hint: null,
-  model: "v2",
-  modelReady: false,
-  strongModelReady: false,
+  searchProgress: null,
   busy: false,
 };
 
-const modelSelect = document.querySelector("#model-select");
 const depthSelect = document.querySelector("#depth-select");
+const timeSelect = document.querySelector("#time-select");
 const analyzeButton = document.querySelector("#analyze");
 const fenInput = document.querySelector("#fen-input");
 const fenMessage = document.querySelector("#fen-message");
@@ -31,67 +28,45 @@ const engineRequests = new Map();
 let nextRequestId = 1;
 
 engineWorker.addEventListener("message", (event) => {
-  const { id, type, result, error } = event.data;
-  if (type === "ready") {
-    state.modelReady = true;
-    modelSelect.querySelector('[value="v2"]').textContent = "Chess Engine V2 · ONNX ready";
-    document.querySelector(".field-hint").textContent = "Chess Engine V2 runs locally in your browser.";
-    render();
-    if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
-    else refreshEvaluation();
-    return;
-  }
-  if (type === "load-error") {
-    const option = modelSelect.querySelector('[value="v2"]');
-    option.textContent = "Chess Engine V2 · unavailable";
-    option.disabled = true;
-    document.querySelector(".field-hint").textContent = `Chess Engine V2 unavailable: ${error}`;
-    if (state.model === "v2") {
-      state.model = "classical";
-      modelSelect.value = "classical";
-    }
-    render();
-    if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
-    return;
-  }
+  const { id, type, result, error, progress } = event.data;
   const request = engineRequests.get(id);
   if (!request) return;
+  if (type === "progress") {
+    state.searchProgress = progress;
+    const detail = `Searching depth ${progress.depth}/${progress.maxDepth} · ${progress.nodes.toLocaleString()} nodes · ${scoreText(progress.score)}`;
+    document.querySelector("#best-move-detail").textContent = detail;
+    document.querySelector("#game-status").textContent = detail;
+    updateEvaluation(progress.score);
+    return;
+  }
   engineRequests.delete(id);
+  state.searchProgress = null;
   if (error) request.reject(new Error(error));
   else request.resolve(result);
 });
 
 engineWorker.addEventListener("error", (event) => {
-  document.querySelector(".field-hint").textContent = `Engine worker error: ${event.message}`;
+  document.querySelector("#engine-hint").textContent = `Engine worker error: ${event.message}`;
   for (const request of engineRequests.values()) request.reject(new Error(event.message));
   engineRequests.clear();
-  if (state.model === "v2") {
-    const option = modelSelect.querySelector('[value="v2"]');
-    option.textContent = "Chess Engine V2 · unavailable";
-    option.disabled = true;
-    state.model = "classical";
-    modelSelect.value = "classical";
-    render();
-    if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
-  }
+  render();
 });
 
-function requestEngine(action, fen = game.fen(), depth = Number(depthSelect.value)) {
+function requestEngine(action, fen = game.fen()) {
   return new Promise((resolve, reject) => {
     const id = nextRequestId++;
     engineRequests.set(id, { resolve, reject });
-    engineWorker.postMessage({ id, action, fen, mode: state.model, depth });
+    engineWorker.postMessage({
+      id,
+      action,
+      fen,
+      maxDepth: Number(depthSelect.value),
+      timeMs: Number(timeSelect.value) * 1000,
+    });
   });
 }
 
-function getModelLabel(mode = state.model) {
-  return ({
-    classical: "Classical model",
-    neural: "StrongChessNet model",
-    hybrid: "StrongChessNet hybrid",
-    v2: "Chess Engine V2 · ONNX",
-  })[mode];
-}
+function getModelLabel() { return "Rule-based · iterative deepening"; }
 
 function squareName(row, col) {
   return `${"abcdefgh"[col]}${8 - row}`;
@@ -189,73 +164,42 @@ function statusText() {
   if (game.isInsufficientMaterial()) return "Draw by insufficient material.";
   if (game.isDraw()) return "Draw.";
   if (game.isCheck()) return `${game.turn() === "w" ? "White" : "Black"} is in check.`;
+  if (state.searchProgress) {
+    return `Searching depth ${state.searchProgress.depth}/${state.searchProgress.maxDepth} · ${state.searchProgress.nodes.toLocaleString()} nodes.`;
+  }
   if (state.busy) return "Deffish is considering its move…";
   return `${game.turn() === "w" ? "White" : "Black"} to move. Good luck.`;
 }
 
-function staticEvaluation() {
-  const fen = game.fen().split(" ");
-  const turn = fen[1] === "w" ? "w" : "b";
-  let whiteScore = 0;
-  const matrix = game.board();
-  for (let row = 0; row < 8; row += 1) {
-    for (let col = 0; col < 8; col += 1) {
-      const piece = matrix[row][col];
-      if (!piece) continue;
-      let value = VALUES[piece.type];
-      const rank = 7 - row;
-      if (piece.type === "p") {
-        value += (piece.color === "w" ? rank : 7 - rank) * 7;
-        if (col >= 2 && col <= 5) value += 4;
-      } else if (piece.type === "n" || piece.type === "b") {
-        const center = 7 - Math.abs(col * 2 - 7) / 2 - Math.abs(row * 2 - 7) / 2;
-        value += Math.trunc(center * (piece.type === "n" ? 8 : 4));
-      } else if (piece.type === "r" && ((piece.color === "w" && rank === 6) || (piece.color === "b" && rank === 1))) {
-        value += 12;
-      }
-      whiteScore += piece.color === "w" ? value : -value;
-    }
-  }
-  return turn === "w" ? whiteScore : -whiteScore;
-}
-
-function scoreText(score, mode) {
+function scoreText(score) {
   if (Math.abs(score) >= MATE - 1000) {
     const moves = Math.max(1, Math.ceil((MATE - Math.abs(score)) / 2));
     return `${score > 0 ? "Mate" : "Mated"} in ${moves}`;
   }
-  if (mode === "neural") return `${score >= 0 ? "+" : ""}${Math.round(score)} cp`;
-  if (mode === "hybrid") return `${score >= 0 ? "+" : ""}${(score / 100).toFixed(1)}`;
   return `${score >= 0 ? "+" : ""}${(score / 100).toFixed(1)}`;
 }
 
-function evalDescription(score, mode) {
+function evalDescription(score) {
   if (Math.abs(score) > MATE - 1000) return score > 0 ? "Winning by force" : "Losing by force";
-  if (mode === "neural") return score > 90 ? "Model favors side to move" : score < -90 ? "Model favors opponent" : "Model sees an even position";
   return score > 150 ? "Advantage, side to move" : score < -150 ? "Advantage, opponent" : "Even position";
 }
 
-function updateEvaluation(score = 0, mode = state.model) {
+function updateEvaluation(score = 0) {
   const whiteScore = game.turn() === "w" ? score : -score;
   const clamped = Math.max(-1000, Math.min(1000, whiteScore));
   const whiteShare = 50 + clamped / 40;
   document.querySelector("#eval-fill").style.height = `${whiteShare}%`;
-  document.querySelector("#eval-label").textContent = scoreText(whiteScore, mode);
-  document.querySelector("#eval-number").textContent = scoreText(score, mode);
-  document.querySelector("#eval-description").textContent = evalDescription(score, mode);
+  document.querySelector("#eval-label").textContent = scoreText(whiteScore);
+  document.querySelector("#eval-number").textContent = scoreText(score);
+  document.querySelector("#eval-description").textContent = evalDescription(score);
 }
 
 async function refreshEvaluation() {
-  if (state.model === "classical") {
-    updateEvaluation(staticEvaluation());
-    return;
-  }
-  if (!(state.model === "v2" ? state.modelReady : state.strongModelReady) || game.isGameOver()) return;
+  if (game.isGameOver()) return;
   const position = game.fen();
-  const mode = state.model;
   try {
     const score = await requestEngine("evaluate", position);
-    if (game.fen() === position && state.model === mode) updateEvaluation(score, mode);
+    if (game.fen() === position) updateEvaluation(score);
   } catch (error) {
     document.querySelector("#game-status").textContent = `Evaluation error: ${error.message}`;
   }
@@ -267,11 +211,11 @@ function render() {
   renderTurn();
   document.querySelector("#opponent-model").textContent = getModelLabel();
   document.querySelector("#undo-move").disabled = state.busy || game.history().length === 0;
-  modelSelect.disabled = state.busy;
+  depthSelect.disabled = state.busy;
+  timeSelect.disabled = state.busy;
   document.querySelector("#flip-board").disabled = state.busy;
   document.querySelectorAll(".side-choice").forEach((choice) => { choice.disabled = state.busy; });
-  analyzeButton.disabled = state.busy || (state.model === "v2" && !state.modelReady)
-    || ((state.model === "neural" || state.model === "hybrid") && !state.strongModelReady);
+  analyzeButton.disabled = state.busy;
   if (game.isGameOver()) analyzeButton.disabled = true;
 }
 
@@ -319,9 +263,8 @@ function makePlayerMove(from, to) {
 
 async function playEngineMove() {
   if (state.busy || game.isGameOver() || game.turn() === state.player) return;
-  if ((state.model === "v2" && !state.modelReady)
-    || ((state.model === "neural" || state.model === "hybrid") && !state.strongModelReady)) return;
   state.busy = true;
+  state.searchProgress = null;
   render();
   try {
     await new Promise((resolve) => window.setTimeout(resolve, 50));
@@ -332,10 +275,10 @@ async function playEngineMove() {
     const move = game.move(specification);
     state.lastMove = [move.from, move.to];
     state.hint = null;
-    updateEvaluation(-result.score, state.model);
+    updateEvaluation(-result.score);
     document.querySelector("#best-move").textContent = move.san;
     document.querySelector("#best-move-detail").textContent =
-      `Deffish played · ${scoreText(result.score, state.model)} · ${result.nodes.toLocaleString()} nodes at depth ${result.depth}`;
+      `Deffish played · ${scoreText(result.score)} · ${result.nodes.toLocaleString()} nodes at depth ${result.depth} · ${(result.elapsedMs / 1000).toFixed(1)}s`;
   } catch (error) {
     document.querySelector("#game-status").textContent = `Engine error: ${error.message}`;
   } finally {
@@ -347,6 +290,7 @@ async function playEngineMove() {
 async function analyze() {
   if (state.busy || game.isGameOver()) return;
   state.busy = true;
+  state.searchProgress = null;
   analyzeButton.textContent = "Analyzing position…";
   render();
   try {
@@ -360,8 +304,8 @@ async function analyze() {
       state.hint = [result.move.from, result.move.to];
       document.querySelector("#best-move").textContent = san;
       document.querySelector("#best-move-detail").textContent =
-        `${scoreText(result.score, state.model)} · ${result.nodes.toLocaleString()} nodes at depth ${result.depth}`;
-      updateEvaluation(result.score, state.model);
+        `${scoreText(result.score)} · ${result.nodes.toLocaleString()} nodes at depth ${result.depth} · ${(result.elapsedMs / 1000).toFixed(1)}s`;
+      updateEvaluation(result.score);
     }
   } catch (error) {
     document.querySelector("#best-move").textContent = "Unavailable";
@@ -463,35 +407,14 @@ document.querySelectorAll(".side-choice").forEach((button) => {
     if (state.player === "b") window.setTimeout(playEngineMove, 80);
   });
 });
-modelSelect.addEventListener("change", async () => {
-  state.model = modelSelect.value;
-  document.querySelector("#opponent-model").textContent = getModelLabel();
-  if ((state.model === "neural" || state.model === "hybrid") && !state.strongModelReady) {
-    state.busy = true;
-    document.querySelector(".field-hint").textContent = "Loading StrongChessNet locally…";
-    render();
-    try {
-      await requestEngine("load-strong");
-      state.strongModelReady = true;
-      document.querySelector(".field-hint").textContent = "StrongChessNet loaded locally.";
-    } catch (error) {
-      state.model = "classical";
-      modelSelect.value = "classical";
-      document.querySelector(".field-hint").textContent = `StrongChessNet unavailable: ${error.message}`;
-    } finally {
-      state.busy = false;
-    }
-  }
-  if (game.turn() === state.player) refreshEvaluation();
-  document.querySelector("#best-move").textContent = "—";
-  document.querySelector("#best-move-detail").textContent = "Model changed. Analyze this position.";
-  render();
-  if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
-});
 depthSelect.addEventListener("change", () => {
-  document.querySelector("#depth-note").textContent = ({ 2: "QUICK", 3: "BALANCED", 4: "SLOWER" })[depthSelect.value];
+  document.querySelector("#depth-note").textContent = `MAX ${depthSelect.value}`;
+});
+timeSelect.addEventListener("change", () => {
+  document.querySelector("#time-note").textContent = `${timeSelect.value} SEC`;
 });
 analyzeButton.addEventListener("click", analyze);
 
 updateEvaluation(0);
 render();
+refreshEvaluation();

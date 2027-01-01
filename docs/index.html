@@ -36,7 +36,7 @@
           <p class="eyebrow">YOUR NEXT OPPONENT IS READY</p>
           <h1>Make a move.<br><em>See what happens.</em></h1>
         </div>
-        <p class="intro-copy">A curious little chess engine, built to learn.<br>Choose how it thinks, then take it on.</p>
+        <p class="intro-copy">A curious little rule-based chess engine.<br>Set the search limits, then take it on.</p>
       </section>
 
       <section class="play-layout" aria-label="Chess game">
@@ -44,7 +44,7 @@
           <div class="board-heading">
             <div class="opponent">
               <span class="avatar" aria-hidden="true">♟</span>
-              <div><strong id="opponent-name">Deffish</strong><span id="opponent-model">Classical model</span></div>
+              <div><strong id="opponent-name">Deffish</strong><span id="opponent-model">Rule-based · iterative deepening</span></div>
             </div>
             <div class="turn-badge" id="turn-badge"><span></span> YOUR TURN</div>
           </div>
@@ -74,14 +74,8 @@
             <span class="room-number">NO. 001</span>
           </div>
 
-          <label class="field-label" for="model-select">ENGINE MODEL</label>
-          <select id="model-select">
-            <option value="classical">Classical · handcrafted evaluation</option>
-            <option value="v2" selected>Chess Engine V2 · ONNX (loading)</option>
-            <option value="neural">StrongChessNet · neural (loads on select)</option>
-            <option value="hybrid">StrongChessNet · 80% neural + 20% material (loads on select)</option>
-          </select>
-          <p class="field-hint">Loading Chess Engine V2 and its ONNX model…</p>
+          <label class="field-label">ENGINE</label>
+          <p class="field-hint" id="engine-hint">Rule-based evaluation and search run locally in a web worker.</p>
 
           <label class="field-label" for="side-select">PLAY AS</label>
           <div class="side-picker">
@@ -96,11 +90,17 @@
           </div>
           <p class="field-hint" id="fen-message" aria-live="polite">Load a FEN to test a specific position.</p>
 
-          <label class="field-label depth-label" for="depth-select">SEARCH DEPTH <span id="depth-note">BALANCED</span></label>
+          <label class="field-label depth-label" for="depth-select">MAX SEARCH DEPTH <span id="depth-note">MAX 10</span></label>
           <select id="depth-select">
-            <option value="2">2 ply · quick</option>
-            <option value="3" selected>3 ply · balanced</option>
-            <option value="4">4 ply · slower</option>
+            <option value="8">8 ply</option>
+            <option value="10" selected>10 ply</option>
+            <option value="12">12 ply</option>
+          </select>
+          <label class="field-label" for="time-select">THINKING TIME <span id="time-note">5 SEC</span></label>
+          <select id="time-select">
+            <option value="5" selected>5 seconds</option>
+            <option value="10">10 seconds</option>
+            <option value="15">15 seconds</option>
           </select>
 
           <div class="panel-actions">
