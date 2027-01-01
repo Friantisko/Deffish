@@ -14,6 +14,14 @@ const state = {
   targets: [],
   lastMove: null,
   mode: "play",
+  analysisSource: "start",
+  analysisStarted: false,
+  editorBoard: null,
+  editorTurn: "w",
+  editorTool: "move",
+  editorPiece: null,
+  editorFrom: null,
+  evalHidden: false,
   candidates: [],
   userArrows: [],
   drawMode: false,
@@ -33,6 +41,8 @@ const analyzeButton = document.querySelector("#analyze");
 const fenInput = document.querySelector("#fen-input");
 const fenMessage = document.querySelector("#fen-message");
 const bestLines = document.querySelector("#best-lines");
+const editorTurn = document.querySelector("#editor-turn");
+const palette = document.querySelector("#piece-palette");
 const engineWorker = new Worker("./engine-worker.js", { type: "module" });
 const engineRequests = new Map();
 let nextRequestId = 1;
@@ -47,11 +57,16 @@ engineWorker.addEventListener("message", (event) => {
   if (!request) return;
   if (type === "progress") {
     state.searchProgress = progress;
-    const detail = `Depth ${progress.depth}/${progress.maxDepth} · ${progress.nodes.toLocaleString()} nodes`;
-    document.querySelector("#game-status").textContent = `Analyzing · ${detail}`;
     updateEvaluation(progress.score);
-    state.candidates = progress.candidates || [];
-    renderCandidates();
+    if (state.mode === "analysis") {
+      state.candidates = progress.candidates || [];
+      renderCandidates();
+    }
+    if (state.mode === "play") {
+      state.candidates = [];
+      renderArrows();
+    }
+    renderTurn();
     return;
   }
   engineRequests.delete(id);
@@ -85,6 +100,143 @@ function requestEngine(action) {
   });
 }
 
+function startPositionEditor() {
+  state.editorBoard = game.board().map((rank) => rank.map((piece) =>
+    piece ? { type: piece.type, color: piece.color } : null));
+  state.editorTurn = game.turn();
+  state.editorTool = "move";
+  state.editorPiece = null;
+  state.editorFrom = null;
+  editorTurn.value = state.editorTurn;
+  const rights = game.fen().split(/\s+/)[2];
+  document.querySelectorAll("[data-castle]").forEach((input) => {
+    input.checked = rights.includes(input.dataset.castle);
+  });
+}
+
+function renderPalette() {
+  const options = [
+    { key: "move", label: "Move", text: "↔" },
+    { key: "erase", label: "Erase", text: "×" },
+    ...["w", "b"].flatMap((color) => ["k", "q", "r", "b", "n", "p"].map((type) => ({
+      key: `${color}${type}`,
+      label: `${color === "w" ? "White" : "Black"} ${type.toUpperCase()}`,
+      text: PIECES[color === "w" ? type.toUpperCase() : type],
+      color,
+    }))),
+  ];
+  palette.replaceChildren();
+  options.forEach((option) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `palette-piece${option.color ? ` ${option.color === "w" ? "white" : "black"}` : ""}`;
+    button.textContent = option.text;
+    button.title = option.label;
+    button.setAttribute("aria-label", option.label);
+    button.setAttribute("aria-pressed", String(
+      state.editorTool === option.key || option.color && state.editorTool === "place" &&
+      state.editorPiece?.color === option.color && state.editorPiece?.type === option.key[1],
+    ));
+    button.addEventListener("click", () => {
+      state.editorFrom = null;
+      if (option.key === "move") {
+        state.editorTool = "move";
+        state.editorPiece = null;
+      } else if (option.key === "erase") {
+        state.editorTool = "erase";
+        state.editorPiece = null;
+      } else {
+        state.editorTool = "place";
+        state.editorPiece = { type: option.key[1], color: option.color };
+      }
+      renderPalette();
+      renderBoard();
+    });
+    palette.append(button);
+  });
+}
+
+function editorClickSquare(square) {
+  const row = 8 - Number(square[1]);
+  const col = square.charCodeAt(0) - 97;
+  const piece = state.editorBoard[row][col];
+  if (state.editorTool === "erase") {
+    state.editorBoard[row][col] = null;
+  } else if (state.editorTool === "place") {
+    state.editorBoard[row][col] = { ...state.editorPiece };
+  } else if (!state.editorFrom && piece) {
+    state.editorFrom = square;
+    state.editorPiece = { ...piece };
+  } else if (state.editorFrom) {
+    const [fromRow, fromCol] = [8 - Number(state.editorFrom[1]), state.editorFrom.charCodeAt(0) - 97];
+    if (state.editorFrom !== square) {
+      state.editorBoard[row][col] = state.editorPiece;
+      state.editorBoard[fromRow][fromCol] = null;
+    }
+    state.editorFrom = null;
+    state.editorPiece = null;
+  }
+  renderBoard();
+}
+
+function buildEditorFen() {
+  const kings = { w: 0, b: 0 };
+  const ranks = state.editorBoard.map((rank, rankIndex) => {
+    let fenRank = "";
+    let empty = 0;
+    rank.forEach((piece, col) => {
+      if (!piece) {
+        empty += 1;
+        return;
+      }
+      if (empty) {
+        fenRank += empty;
+        empty = 0;
+      }
+      if (piece.type === "k") kings[piece.color] += 1;
+      if (piece.type === "p" && (rankIndex === 0 || rankIndex === 7)) {
+        throw new Error("Pawns cannot be placed on the first or eighth rank.");
+      }
+      fenRank += piece.color === "w" ? piece.type.toUpperCase() : piece.type;
+    });
+    if (empty) fenRank += empty;
+    return fenRank;
+  });
+  if (kings.w !== 1 || kings.b !== 1) throw new Error("The position must contain exactly one king of each color.");
+  const requestedRights = [...document.querySelectorAll("[data-castle]:checked")].map((input) => input.dataset.castle);
+  const rights = requestedRights.filter((right) => {
+    const white = right === right.toUpperCase();
+    const row = white ? 7 : 0;
+    const king = state.editorBoard[row][4];
+    const rook = state.editorBoard[row][right.toLowerCase() === "k" ? 7 : 0];
+    return king?.type === "k" && king.color === (white ? "w" : "b") &&
+      rook?.type === "r" && rook.color === (white ? "w" : "b");
+  });
+  if (rights.length !== requestedRights.length) {
+    throw new Error("Castling needs the matching king and rook on their original squares.");
+  }
+  return `${ranks.join("/")} ${state.editorTurn} ${rights.join("") || "-"} - 0 1`;
+}
+
+function loadAnalysisPosition() {
+  if (state.analysisSource === "start") {
+    game.reset();
+  } else if (state.analysisSource === "fen") {
+    game.load(fenInput.value.trim());
+  } else {
+    game.load(buildEditorFen());
+  }
+  state.startFen = game.fen();
+  game.reset();
+  game.load(state.startFen);
+  state.lastMove = null;
+  state.selected = null;
+  state.targets = [];
+  state.userArrows = [];
+  state.candidates = [];
+  state.resultStatus = null;
+}
+
 function squareName(row, col) {
   return `${"abcdefgh"[col]}${8 - row}`;
 }
@@ -94,8 +246,10 @@ function visualSquare(row, col) {
 }
 
 function renderBoard() {
-  const matrix = game.board();
-  const inCheckKing = game.isCheck() ? game.board().flat().findIndex((piece) => piece?.type === "k" && piece.color === game.turn()) : -1;
+  const isEditing = state.mode === "analysis" && state.analysisSource === "editor" && !state.analysisStarted;
+  const matrix = isEditing ? state.editorBoard : game.board();
+  const turn = isEditing ? state.editorTurn : game.turn();
+  const inCheckKing = !isEditing && game.isCheck() ? game.board().flat().findIndex((piece) => piece?.type === "k" && piece.color === turn) : -1;
   const kingSquare = game.isCheck() && inCheckKing >= 0
     ? squareName(Math.floor(inCheckKing / 8), inCheckKing % 8)
     : null;
@@ -112,21 +266,24 @@ function renderBoard() {
       const [row, col] = visualSquare(viewRow, viewCol);
       const name = squareName(row, col);
       const piece = matrix[row][col];
+      const pieceColor = piece && (piece.color || (piece === piece.toUpperCase() ? "w" : "b"));
+      const pieceType = piece && (piece.type || piece.toLowerCase());
       const square = document.createElement("button");
       square.type = "button";
       square.className = `square ${(row + col) % 2 === 0 ? "light" : "dark"}`;
       square.dataset.square = name;
       square.setAttribute("role", "gridcell");
-      square.setAttribute("aria-label", `${piece ? `${piece.color === "w" ? "White" : "Black"} ${piece.type}` : "Empty"} ${name}`);
+      square.setAttribute("aria-label", `${piece ? `${pieceColor === "w" ? "White" : "Black"} ${pieceType}` : "Empty"} ${name}`);
       if (state.lastMove?.includes(name)) square.classList.add("last-move");
       if (state.selected === name) square.classList.add("selected");
+      if (state.editorFrom === name) square.classList.add("selected");
       if (kingSquare === name) square.classList.add("in-check");
 
       if (piece) {
         const glyph = document.createElement("span");
-        glyph.className = `piece ${piece.color === "w" ? "white" : "black"}`;
-        glyph.textContent = PIECES[`${piece.color === "w" ? piece.type.toUpperCase() : piece.type}`];
-        glyph.draggable = piece.color === game.turn() && !state.busy;
+        glyph.className = `piece ${pieceColor === "w" ? "white" : "black"}`;
+        glyph.textContent = PIECES[`${pieceColor === "w" ? pieceType.toUpperCase() : pieceType}`];
+        glyph.draggable = !state.busy && (isEditing || pieceColor === turn);
         glyph.dataset.from = name;
         square.append(glyph);
       }
@@ -163,10 +320,10 @@ function arrowPoints(from, to) {
 function renderArrows() {
   const layer = document.querySelector("#arrow-layer");
   const arrows = [
-    ...state.candidates.map((candidate, index) => ({
+    ...(state.mode === "analysis" ? state.candidates : []).map((candidate, index) => ({
       from: candidate.pv?.[0]?.from,
       to: candidate.pv?.[0]?.to,
-      color: ["#e0a84e", "#6db3cb", "#b687d1"][index] || "#e0a84e",
+      color: ["#e0a84e", "#6db3cb", "#b687d1", "#83bb75", "#df7f8e"][index] || "#e0a84e",
       width: 13,
     })),
     ...state.userArrows,
@@ -194,6 +351,14 @@ function variationText(pv) {
 
 function renderCandidates() {
   bestLines.replaceChildren();
+  if (state.mode !== "analysis" || !state.analysisStarted) {
+    const empty = document.createElement("span");
+    empty.className = "empty-lines";
+    empty.textContent = state.mode === "analysis" ? "Choose a start position and analyze." : "";
+    if (empty.textContent) bestLines.append(empty);
+    renderArrows();
+    return;
+  }
   if (!state.candidates.length) {
     const empty = document.createElement("span");
     empty.className = "empty-lines";
@@ -202,7 +367,7 @@ function renderCandidates() {
     renderArrows();
     return;
   }
-  state.candidates.slice(0, 3).forEach((candidate, index) => {
+  state.candidates.slice(0, 5).forEach((candidate, index) => {
     const move = candidate.pv?.[0];
     if (!move) return;
     const testBoard = new Chess(game.fen());
@@ -221,7 +386,7 @@ function renderCandidates() {
     if (move.promotion) button.dataset.promotion = move.promotion;
     button.title = state.mode === "analysis" ? "Play this move on the analysis board" : "Switch to Analysis board to play a suggested move";
     const san = document.createElement("strong");
-    san.textContent = `${index + 1}. ${firstMove.san}`;
+    san.textContent = `${game.turn() === "w" ? "1." : "1..."} ${firstMove.san}`;
     const score = document.createElement("span");
     score.className = "candidate-score";
     score.textContent = scoreText(game.turn() === "w" ? candidate.score : -candidate.score);
@@ -254,6 +419,14 @@ function renderHistory() {
 }
 
 function renderTurn() {
+  if (state.mode === "analysis" && state.analysisSource === "editor" && !state.analysisStarted) {
+    document.querySelector("#turn-badge").classList.remove("is-thinking");
+    document.querySelector("#turn-badge").innerHTML = `<span></span> SETUP · ${state.editorTurn === "w" ? "WHITE" : "BLACK"} TO MOVE`;
+    document.querySelector("#game-status").textContent = state.editorFrom
+      ? "Choose a square to place the selected piece."
+      : "Set up the position, then analyze.";
+    return;
+  }
   const finished = game.isGameOver();
   const isPlayersTurn = game.turn() === state.player;
   const badge = document.querySelector("#turn-badge");
@@ -269,17 +442,20 @@ function renderTurn() {
 }
 
 function statusText() {
+  if (state.mode === "analysis" && !state.analysisStarted && state.analysisSource !== "editor") {
+    return "Choose a starting position, then analyze.";
+  }
   if (game.isCheckmate()) return `Checkmate. ${game.turn() === "w" ? "Black" : "White"} wins.`;
   if (game.isStalemate()) return "Draw by stalemate.";
   if (game.isThreefoldRepetition()) return "Draw by threefold repetition.";
   if (game.isInsufficientMaterial()) return "Draw by insufficient material.";
   if (game.isDraw()) return "Draw.";
-  if (game.isCheck()) return `${game.turn() === "w" ? "White" : "Black"} is in check.`;
   if (state.searchProgress) {
     return `Analyzing · depth ${state.searchProgress.depth}/${state.searchProgress.maxDepth} · ${state.searchProgress.nodes.toLocaleString()} nodes.`;
   }
   if (state.busy) return state.mode === "analysis" ? "Analyzing position…" : "Deffish is thinking…";
   if (state.resultStatus) return state.resultStatus;
+  if (game.isCheck()) return `${game.turn() === "w" ? "White" : "Black"} is in check.`;
   return `${game.turn() === "w" ? "White" : "Black"} to move.`;
 }
 
@@ -308,6 +484,7 @@ function updateEvaluation(score = 0) {
 }
 
 async function refreshEvaluation() {
+  if (state.mode !== "play") return;
   if (game.isGameOver()) {
     updateEvaluation(game.isCheckmate() ? -MATE : 0);
     return;
@@ -315,7 +492,7 @@ async function refreshEvaluation() {
   const position = game.fen();
   try {
     const score = await requestEngine("evaluate");
-    if (game.fen() === position) updateEvaluation(score);
+    if (state.mode === "play" && game.fen() === position) updateEvaluation(score);
   } catch (error) {
     document.querySelector("#game-status").textContent = `Evaluation error: ${error.message}`;
   }
@@ -333,7 +510,6 @@ function render() {
   document.querySelector("#mode-analysis").setAttribute("aria-pressed", String(state.mode === "analysis"));
   document.querySelector("#undo-move").disabled = state.busy || game.history().length === 0;
   document.querySelector("#new-game").disabled = state.busy;
-  document.querySelector("#load-position").disabled = state.busy;
   fenInput.disabled = state.busy;
   depthSelect.disabled = state.busy;
   timeSelect.disabled = state.busy;
@@ -343,12 +519,25 @@ function render() {
   document.querySelector("#flip-board").disabled = state.busy;
   document.querySelector("#draw-arrows").disabled = state.busy;
   document.querySelector("#clear-arrows").disabled = state.busy;
-  document.querySelectorAll(".side-choice").forEach((choice) => { choice.disabled = state.busy || state.mode === "analysis"; });
-  document.querySelector(".side-settings").hidden = state.mode === "analysis";
+  document.querySelectorAll(".play-only").forEach((element) => { element.hidden = state.mode !== "play"; });
+  document.querySelectorAll(".analysis-only").forEach((element) => { element.hidden = state.mode !== "analysis"; });
+  document.querySelector("#analysis-setup").hidden = state.mode !== "analysis";
+  document.querySelector("#fen-source").hidden = state.analysisSource !== "fen";
+  document.querySelector("#editor-source").hidden = state.analysisSource !== "editor";
+  document.querySelector(".eval-track").hidden = state.mode === "play" && state.evalHidden;
+  document.querySelector("#toggle-eval").textContent = state.evalHidden ? "Show bar" : "Hide bar";
+  document.querySelector("#toggle-eval").setAttribute("aria-pressed", String(state.evalHidden));
+  document.querySelectorAll(".side-choice").forEach((choice) => { choice.disabled = state.busy; });
+  document.querySelector("#analyze").textContent = state.busy ? "Analyzing…" : "Analyze position";
+  document.querySelector("#new-game").innerHTML = state.mode === "analysis" ? "Reset position" : "<span>＋</span> New game";
   document.querySelector("#draw-arrows").setAttribute("aria-pressed", String(state.drawMode));
   document.querySelector("#draw-arrows").classList.toggle("is-active", state.drawMode);
   analyzeButton.disabled = state.busy;
-  if (game.isGameOver() || state.mode === "analysis" && state.busy) analyzeButton.disabled = true;
+  if (game.isGameOver() && state.analysisStarted) analyzeButton.disabled = true;
+  document.querySelectorAll(".source-choice").forEach((control) => { control.disabled = state.busy; });
+  document.querySelectorAll(".palette-piece, [data-castle], #editor-turn").forEach((control) => {
+    control.disabled = state.busy || state.analysisStarted || state.analysisSource !== "editor";
+  });
 }
 
 function setSelection(square) {
@@ -387,11 +576,12 @@ function makePlayerMove(from, to, promotionChoice) {
     state.candidates = [];
     state.userArrows = [];
     state.resultStatus = null;
+    state.analysisStarted = true;
     renderCandidates();
     if (game.isGameOver()) refreshEvaluation();
     render();
     if (!game.isGameOver()) {
-      if (state.mode === "analysis") window.setTimeout(analyze, 50);
+      if (state.mode === "analysis") window.setTimeout(runAnalysis, 50);
       else if (game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
     }
   } catch {
@@ -425,7 +615,36 @@ async function playEngineMove() {
 }
 
 async function analyze() {
-  if (state.busy || game.isGameOver()) return;
+  if (state.busy || state.mode !== "analysis") return;
+  if (!state.analysisStarted) {
+    try {
+      loadAnalysisPosition();
+      state.analysisStarted = true;
+      state.editorFrom = null;
+      state.editorPiece = null;
+      state.resultStatus = null;
+      fenMessage.textContent = "";
+      render();
+    } catch (error) {
+      state.resultStatus = `Invalid position: ${error.message}`;
+      fenMessage.textContent = error.message;
+      render();
+      return;
+    }
+  }
+  await runAnalysis();
+}
+
+async function runAnalysis() {
+  if (state.busy || state.mode !== "analysis" || game.isGameOver()) {
+    if (game.isGameOver()) {
+      state.candidates = [];
+      state.resultStatus = statusText();
+      renderCandidates();
+      render();
+    }
+    return;
+  }
   state.busy = true;
   state.searchProgress = null;
   analyzeButton.textContent = "Analyzing…";
@@ -462,6 +681,11 @@ boardElement.addEventListener("click", (event) => {
   }
   const square = event.target.closest("[data-square]")?.dataset.square;
   if (!square || state.busy) return;
+  if (state.mode === "analysis" && state.analysisSource === "editor" && !state.analysisStarted) {
+    editorClickSquare(square);
+    return;
+  }
+  if (state.mode === "analysis" && !state.analysisStarted) return;
   if (state.drawMode) {
     if (!state.arrowStart) state.arrowStart = square;
     else {
@@ -477,7 +701,9 @@ boardElement.addEventListener("click", (event) => {
 });
 boardElement.addEventListener("dragstart", (event) => {
   const from = event.target.dataset.from;
-  if (!from || state.busy || state.mode !== "analysis" && game.turn() !== state.player) {
+  const isEditor = state.mode === "analysis" && state.analysisSource === "editor" && !state.analysisStarted;
+  if (!from || state.busy || !isEditor && state.mode !== "analysis" && game.turn() !== state.player ||
+      state.mode === "analysis" && !isEditor && !state.analysisStarted) {
     event.preventDefault();
     return;
   }
@@ -490,12 +716,20 @@ boardElement.addEventListener("drop", (event) => {
   event.preventDefault();
   const from = event.dataTransfer.getData("text/plain");
   const to = event.target.closest("[data-square]")?.dataset.square;
-  if (from && to) makePlayerMove(from, to);
+  if (from && to && state.mode === "analysis" && state.analysisSource === "editor" && !state.analysisStarted) {
+    const [fromRow, fromCol] = [8 - Number(from[1]), from.charCodeAt(0) - 97];
+    state.editorFrom = from;
+    state.editorPiece = state.editorBoard[fromRow][fromCol];
+    state.editorTool = "move";
+    editorClickSquare(to);
+  } else if (from && to && (state.mode !== "analysis" || state.analysisStarted)) {
+    makePlayerMove(from, to);
+  }
 });
 
 boardElement.addEventListener("contextmenu", (event) => event.preventDefault());
 boardElement.addEventListener("pointerdown", (event) => {
-  if (state.busy || state.drawMode || event.button !== 2 && !(event.button === 0 && event.shiftKey)) return;
+  if (state.mode !== "play" || state.busy || state.drawMode || event.button !== 2 && !(event.button === 0 && event.shiftKey)) return;
   const square = event.target.closest("[data-square]")?.dataset.square;
   if (!square) return;
   event.preventDefault();
@@ -534,6 +768,8 @@ function resetAnalysis() {
   state.targets = [];
   state.searchProgress = null;
   state.resultStatus = null;
+  state.analysisStarted = false;
+  state.editorFrom = null;
   renderCandidates();
 }
 
@@ -541,15 +777,67 @@ function setMode(mode) {
   if (state.busy || state.mode === mode) return;
   state.mode = mode;
   state.drawMode = false;
+  state.evalHidden = false;
+  game.reset();
+  state.startFen = game.fen();
+  state.lastMove = null;
+  state.analysisSource = "start";
+  state.editorBoard = null;
   resetAnalysis();
+  updateSourceSelection();
+  updateEvaluation(0);
+  renderPalette();
   render();
-  if (mode === "analysis") window.setTimeout(analyze, 50);
-  else if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
-  else refreshEvaluation();
+  if (mode === "play" && state.player === "b") window.setTimeout(playEngineMove, 80);
+  else if (mode === "play") refreshEvaluation();
+}
+
+function chooseAnalysisSource(source) {
+  if (state.busy) return;
+  state.analysisSource = source;
+  state.drawMode = false;
+  resetAnalysis();
+  if (source === "start") {
+    game.reset();
+    state.startFen = game.fen();
+    state.lastMove = null;
+  } else if (source === "fen") {
+    game.reset();
+    state.startFen = game.fen();
+    state.lastMove = null;
+  } else if (source === "editor") {
+    game.reset();
+    state.startFen = game.fen();
+    state.lastMove = null;
+    startPositionEditor();
+  }
+  updateSourceSelection();
+  updateEvaluation(0);
+  renderPalette();
+  render();
+}
+
+function updateSourceSelection() {
+  document.querySelectorAll(".source-choice").forEach((button) => {
+    const active = button.dataset.source === state.analysisSource;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
 }
 
 document.querySelector("#mode-play").addEventListener("click", () => setMode("play"));
 document.querySelector("#mode-analysis").addEventListener("click", () => setMode("analysis"));
+document.querySelectorAll(".source-choice").forEach((button) => {
+  button.addEventListener("click", () => chooseAnalysisSource(button.dataset.source));
+});
+document.querySelector("#editor-turn").addEventListener("change", (event) => {
+  state.editorTurn = event.target.value;
+  render();
+});
+document.querySelector("#toggle-eval").addEventListener("click", () => {
+  state.evalHidden = !state.evalHidden;
+  render();
+});
 document.querySelector("#draw-arrows").addEventListener("click", () => {
   state.drawMode = !state.drawMode;
   state.arrowStart = null;
@@ -570,6 +858,10 @@ document.addEventListener("keydown", (event) => {
 
 document.querySelector("#new-game").addEventListener("click", () => {
   if (state.busy) return;
+  if (state.mode === "analysis") {
+    chooseAnalysisSource("start");
+    return;
+  }
   game.reset();
   state.startFen = game.fen();
   state.lastMove = null;
@@ -577,36 +869,22 @@ document.querySelector("#new-game").addEventListener("click", () => {
   resetAnalysis();
   updateEvaluation(0);
   render();
-  if (state.mode === "analysis") window.setTimeout(analyze, 50);
-  else if (state.player === "b") window.setTimeout(playEngineMove, 80);
+  if (state.player === "b") window.setTimeout(playEngineMove, 80);
   else refreshEvaluation();
 });
-document.querySelector("#load-position").addEventListener("click", () => {
-  if (state.busy) return;
-  try {
-    const position = new Chess(fenInput.value.trim());
-    game.load(position.fen());
-    state.startFen = game.fen();
-    state.lastMove = null;
-    resetAnalysis();
-    fenMessage.textContent = `Position loaded. ${game.turn() === "w" ? "White" : "Black"} to move.`;
-    render();
-    if (game.isGameOver()) refreshEvaluation();
-    else if (state.mode === "analysis") window.setTimeout(analyze, 50);
-    else if (game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
-    else refreshEvaluation();
-  } catch (error) {
-    fenMessage.textContent = `Invalid FEN: ${error.message}`;
-  }
-});
+
 document.querySelector("#undo-move").addEventListener("click", () => {
   if (state.busy || !game.history().length) return;
   game.undo();
   if (state.mode === "play" && game.turn() !== state.player && game.history().length) game.undo();
   state.lastMove = null;
-  resetAnalysis();
+  if (state.mode === "analysis") {
+    state.candidates = [];
+    state.resultStatus = null;
+    renderCandidates();
+  }
   render();
-  if (state.mode === "analysis") window.setTimeout(analyze, 50);
+  if (state.mode === "analysis") window.setTimeout(runAnalysis, 50);
   else if (game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
   else refreshEvaluation();
 });
@@ -625,8 +903,7 @@ document.querySelectorAll(".side-choice").forEach((button) => {
     resetAnalysis();
     updateEvaluation(0);
     render();
-    if (state.player === "b" && state.mode === "play") window.setTimeout(playEngineMove, 80);
-    else if (state.mode === "analysis") window.setTimeout(analyze, 50);
+    if (state.player === "b") window.setTimeout(playEngineMove, 80);
     else refreshEvaluation();
   });
 });
@@ -642,6 +919,8 @@ timeSelect.addEventListener("change", () => {
 });
 analyzeButton.addEventListener("click", analyze);
 
+startPositionEditor();
+renderPalette();
 updateEvaluation(0);
 render();
 refreshEvaluation();

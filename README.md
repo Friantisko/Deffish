@@ -6,13 +6,15 @@ no chess-engine API calls.
 
 ## Browser app
 
-GitHub Pages publishes `docs/` from `main`. Play against Deffish or switch to
-the analysis board to make moves for both sides, review the top candidate
-lines, and play a suggestion. Draw arrows on the board in either mode. Choose
-bot skill from 1–20, a depth limit from 12–45 ply, and a time limit from 3–20
-seconds; the search stops at whichever limit is reached first. Scores and the
-evaluation bar use White's perspective. Engine source and required license
-notices are bundled in the repository.
+GitHub Pages publishes `docs/` from `main`. **Play** mode is a game against
+Deffish at a chosen skill, with an optional evaluation bar and player-drawn
+arrows. **Analysis** mode always uses maximum engine skill and shows the five
+top lines. Start from the standard position, load a FEN, or set up a board
+with custom pieces, turn, and castling rights; then play moves for either side
+to continue the analysis. Analysis depth can be set from 12–45 ply and time
+from 3–20 seconds; search stops at whichever limit is reached first. Scores
+and the evaluation bar use White's perspective. Engine source and required
+license notices are bundled in the repository.
 
 `chess.js` is also bundled locally under `docs/vendor/`; the app does not load
 runtime scripts, fonts, or model weights from a CDN.

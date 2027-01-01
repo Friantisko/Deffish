@@ -48,10 +48,11 @@
             </div>
           </div>
           <div class="board-caption">
-            <span id="game-status" aria-live="polite">White to move. Good luck.</span>
+            <span id="game-status" aria-live="polite">White to move.</span>
             <div class="board-tools">
-              <button class="text-button" id="draw-arrows" type="button" aria-pressed="false">Draw arrows</button>
-              <button class="text-button" id="clear-arrows" type="button">Clear drawings</button>
+              <button class="text-button play-only" id="toggle-eval" type="button" aria-pressed="false">Hide bar</button>
+              <button class="text-button play-only" id="draw-arrows" type="button" aria-pressed="false">Draw arrows</button>
+              <button class="text-button play-only" id="clear-arrows" type="button">Clear drawings</button>
               <button class="text-button" id="flip-board" type="button" aria-label="Flip board">↻ <span>Flip</span></button>
             </div>
           </div>
@@ -68,54 +69,76 @@
           <label class="field-label">MODE</label>
           <div class="mode-picker" role="group" aria-label="Game mode">
             <button type="button" class="mode-choice is-active" id="mode-play" aria-pressed="true">Play</button>
-            <button type="button" class="mode-choice" id="mode-analysis" aria-pressed="false">Analysis board</button>
+            <button type="button" class="mode-choice" id="mode-analysis" aria-pressed="false">Analysis</button>
           </div>
 
-          <div class="side-settings">
+          <div class="play-only">
             <label class="field-label">PLAY AS</label>
             <div class="side-picker">
               <button type="button" class="side-choice is-active" data-side="w"><span class="mini-piece">♙</span> White</button>
               <button type="button" class="side-choice" data-side="b"><span class="mini-piece">♟</span> Black</button>
             </div>
+
+            <label class="field-label" for="skill-level">BOT SKILL <span id="skill-note">10 / 20</span></label>
+            <div class="range-control">
+              <span>1</span>
+              <input id="skill-level" type="range" min="1" max="20" value="10">
+              <span>20</span>
+            </div>
           </div>
 
-          <label class="field-label" for="skill-level">BOT SKILL <span id="skill-note">10 / 20</span></label>
-          <div class="range-control">
-            <span>1</span>
-            <input id="skill-level" type="range" min="1" max="20" value="10">
-            <span>20</span>
+          <div class="analysis-only" id="analysis-setup" hidden>
+            <label class="field-label">ANALYZE FROM</label>
+            <div class="source-picker" role="group" aria-label="Analysis starting position">
+              <button type="button" class="source-choice is-active" data-source="start" aria-pressed="true">Starting position</button>
+              <button type="button" class="source-choice" data-source="fen" aria-pressed="false">Custom FEN</button>
+              <button type="button" class="source-choice" data-source="editor" aria-pressed="false">Set up position</button>
+            </div>
+            <div class="source-panel" id="fen-source" hidden>
+              <label class="field-label" for="fen-input">FEN</label>
+              <input id="fen-input" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a FEN position">
+            </div>
+            <div class="source-panel editor-panel" id="editor-source" hidden>
+              <p class="field-hint">Choose a piece and tap a square to place it. Choose Erase to remove one.</p>
+              <div id="piece-palette" class="piece-palette" role="group" aria-label="Choose a piece to place"></div>
+              <label class="field-label" for="editor-turn">TURN</label>
+              <select id="editor-turn"><option value="w">White to move</option><option value="b">Black to move</option></select>
+              <fieldset class="castling-rights">
+                <legend class="field-label">CASTLING RIGHTS</legend>
+                <label><input type="checkbox" data-castle="K" checked> White O-O</label>
+                <label><input type="checkbox" data-castle="Q" checked> White O-O-O</label>
+                <label><input type="checkbox" data-castle="k" checked> Black O-O</label>
+                <label><input type="checkbox" data-castle="q" checked> Black O-O-O</label>
+              </fieldset>
+            </div>
+            <p class="field-hint" id="fen-message" aria-live="polite"></p>
           </div>
 
-          <label class="field-label" for="fen-input">LOAD POSITION</label>
-          <div class="fen-controls">
-            <input id="fen-input" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a FEN position">
-            <button class="button button-secondary" id="load-position" type="button">Load</button>
+          <div class="analysis-only analysis-limits" hidden>
+            <label class="field-label depth-label" for="depth-select">DEPTH LIMIT <span id="depth-note">MAX 20</span></label>
+            <select id="depth-select">
+              <option value="12">12 ply</option>
+              <option value="16">16 ply</option>
+              <option value="20" selected>20 ply</option>
+              <option value="30">30 ply</option>
+              <option value="45">45 ply</option>
+            </select>
+            <label class="field-label" for="time-select">TIME LIMIT <span id="time-note">5 SEC</span></label>
+            <select id="time-select">
+              <option value="3">3 seconds</option>
+              <option value="5" selected>5 seconds</option>
+              <option value="10">10 seconds</option>
+              <option value="15">15 seconds</option>
+              <option value="20">20 seconds</option>
+            </select>
           </div>
-          <p class="field-hint" id="fen-message" aria-live="polite"></p>
-
-          <label class="field-label depth-label" for="depth-select">DEPTH LIMIT <span id="depth-note">MAX 20</span></label>
-          <select id="depth-select">
-            <option value="12">12 ply</option>
-            <option value="16">16 ply</option>
-            <option value="20" selected>20 ply</option>
-            <option value="30">30 ply</option>
-            <option value="45">45 ply</option>
-          </select>
-          <label class="field-label" for="time-select">TIME LIMIT <span id="time-note">5 SEC</span></label>
-          <select id="time-select">
-            <option value="3">3 seconds</option>
-            <option value="5" selected>5 seconds</option>
-            <option value="10">10 seconds</option>
-            <option value="15">15 seconds</option>
-            <option value="20">20 seconds</option>
-          </select>
 
           <div class="panel-actions">
             <button class="button button-primary" id="new-game" type="button"><span>＋</span> New game</button>
             <button class="button button-secondary" id="undo-move" type="button">Undo</button>
           </div>
 
-          <div class="analysis-card">
+          <div class="analysis-card analysis-only" hidden>
             <div class="analysis-heading">
               <div><p class="eyebrow">ANALYSIS</p><h3>Position evaluation</h3></div>
               <span class="analysis-icon" aria-hidden="true">⌁</span>
@@ -123,8 +146,8 @@
             <div class="eval-readout"><strong id="eval-number">+0.0</strong><span id="eval-description">Equal</span></div>
             <button class="analyze-button" id="analyze" type="button">Analyze position</button>
             <div class="prediction" id="prediction" aria-live="polite">
-              <span class="prediction-label">BEST LINES</span>
-              <div id="best-lines" class="best-lines"><span class="empty-lines">Analyze to see candidate moves.</span></div>
+              <span class="prediction-label">BEST + 4 ALTERNATIVES</span>
+              <div id="best-lines" class="best-lines"><span class="empty-lines">Choose a start position and analyze.</span></div>
             </div>
           </div>
 

@@ -79,8 +79,8 @@ function runNext() {
   if (!engineReady || activeRequest || !pending.length) return;
   const request = pending.shift();
   activeRequest = { ...request, startedAt: Date.now(), progress: null, lines: new Map() };
-  send(`setoption name Skill Level value ${request.action === "search" && request.mode === "play" ? request.skillLevel : 20}`);
-  send(`setoption name MultiPV value ${request.action === "search" && request.mode === "analysis" ? 3 : 1}`);
+  send(`setoption name Skill Level value ${request.mode === "play" ? request.skillLevel : 20}`);
+  send(`setoption name MultiPV value ${request.mode === "analysis" ? 5 : 1}`);
   send(`setoption name UCI_AnalyseMode value ${request.mode === "analysis"}`);
   send(`position fen ${request.fen}${request.moves.length ? ` moves ${request.moves.join(" ")}` : ""}`);
   send(request.action === "evaluate" ? "go depth 1" : `go movetime ${request.timeMs} depth ${request.maxDepth}`);
