@@ -4,9 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#111713">
-    <meta name="description" content="Play Deffish, a small experimental chess engine, right in your browser.">
+    <meta name="description" content="Play chess or explore positions with Deffish.">
     <link rel="icon" href="data:,">
-    <title>Deffish — chess, with a little bite</title>
+    <title>Deffish</title>
     <link rel="stylesheet" href="./style.css">
     <script type="module" src="./app.js"></script>
   </head>
@@ -17,16 +17,13 @@
           <span class="brand-mark" aria-hidden="true">♞</span>
           <span>deffish<span class="brand-period">.</span></span>
         </a>
-        <div class="topbar-note"><span class="live-dot"></span> EXPERIMENTAL CHESS ENGINE</div>
-        <a class="github-link" href="https://github.com/Friantisko/Deffish" target="_blank" rel="noreferrer">SOURCE <span aria-hidden="true">↗</span></a>
       </header>
 
       <section class="intro">
         <div>
-          <p class="eyebrow">YOUR NEXT OPPONENT IS READY</p>
-          <h1>Make a move.<br><em>See what happens.</em></h1>
+          <p class="eyebrow">CHESS, YOUR WAY</p>
+          <h1>Play or explore.<br><em>Make your move.</em></h1>
         </div>
-        <p class="intro-copy">A classical Stockfish engine, running locally.<br>Set the search limits, then take it on.</p>
       </section>
 
       <section class="play-layout" aria-label="Chess game">
@@ -34,63 +31,83 @@
           <div class="board-heading">
             <div class="opponent">
               <span class="avatar" aria-hidden="true">♟</span>
-              <div><strong id="opponent-name">Deffish</strong><span id="opponent-model">Loading local Stockfish…</span></div>
+              <div><strong id="opponent-name">Deffish</strong><span id="opponent-model">Getting ready…</span></div>
             </div>
             <div class="turn-badge" id="turn-badge"><span></span> YOUR TURN</div>
           </div>
           <div class="board-wrap">
-            <div class="eval-track" aria-label="Evaluation bar">
+            <div class="eval-track" role="meter" aria-label="White's evaluation" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
               <div id="eval-fill"></div>
               <span id="eval-label">0.0</span>
             </div>
             <div class="board-frame">
               <div class="coordinates coordinates-left" id="rank-coordinates" aria-hidden="true"></div>
               <div class="board" id="board" role="grid" aria-label="Chess board"></div>
+              <svg class="arrow-layer" id="arrow-layer" viewBox="0 0 800 800" aria-hidden="true"></svg>
               <div class="coordinates coordinates-bottom" id="file-coordinates" aria-hidden="true"></div>
             </div>
           </div>
           <div class="board-caption">
             <span id="game-status" aria-live="polite">White to move. Good luck.</span>
-            <button class="text-button" id="flip-board" type="button" aria-label="Flip board">↻ <span>FLIP BOARD</span></button>
+            <div class="board-tools">
+              <button class="text-button" id="draw-arrows" type="button" aria-pressed="false">Draw arrows</button>
+              <button class="text-button" id="clear-arrows" type="button">Clear drawings</button>
+              <button class="text-button" id="flip-board" type="button" aria-label="Flip board">↻ <span>Flip</span></button>
+            </div>
           </div>
         </div>
 
         <aside class="control-panel">
           <div class="panel-top">
             <div>
-              <p class="eyebrow">THE SETUP</p>
-              <h2>Game room</h2>
+              <p class="eyebrow">SETTINGS</p>
+              <h2>Game</h2>
             </div>
-            <span class="room-number">NO. 001</span>
           </div>
 
-          <label class="field-label">ENGINE</label>
-          <p class="field-hint" id="engine-hint">Starting the bundled classical Stockfish engine locally.</p>
-
-          <label class="field-label" for="side-select">PLAY AS</label>
-          <div class="side-picker">
-            <button type="button" class="side-choice is-active" data-side="w"><span class="mini-piece">♙</span> White</button>
-            <button type="button" class="side-choice" data-side="b"><span class="mini-piece">♟</span> Black</button>
+          <label class="field-label">MODE</label>
+          <div class="mode-picker" role="group" aria-label="Game mode">
+            <button type="button" class="mode-choice is-active" id="mode-play" aria-pressed="true">Play</button>
+            <button type="button" class="mode-choice" id="mode-analysis" aria-pressed="false">Analysis board</button>
           </div>
 
-          <label class="field-label" for="fen-input">TEST POSITION (FEN)</label>
+          <div class="side-settings">
+            <label class="field-label">PLAY AS</label>
+            <div class="side-picker">
+              <button type="button" class="side-choice is-active" data-side="w"><span class="mini-piece">♙</span> White</button>
+              <button type="button" class="side-choice" data-side="b"><span class="mini-piece">♟</span> Black</button>
+            </div>
+          </div>
+
+          <label class="field-label" for="skill-level">BOT SKILL <span id="skill-note">10 / 20</span></label>
+          <div class="range-control">
+            <span>1</span>
+            <input id="skill-level" type="range" min="1" max="20" value="10">
+            <span>20</span>
+          </div>
+
+          <label class="field-label" for="fen-input">LOAD POSITION</label>
           <div class="fen-controls">
             <input id="fen-input" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a FEN position">
             <button class="button button-secondary" id="load-position" type="button">Load</button>
           </div>
-          <p class="field-hint" id="fen-message" aria-live="polite">Load a FEN to test a specific position.</p>
+          <p class="field-hint" id="fen-message" aria-live="polite"></p>
 
-          <label class="field-label depth-label" for="depth-select">MAX SEARCH DEPTH <span id="depth-note">MAX 10</span></label>
+          <label class="field-label depth-label" for="depth-select">DEPTH LIMIT <span id="depth-note">MAX 20</span></label>
           <select id="depth-select">
-            <option value="8">8 ply</option>
-            <option value="10" selected>10 ply</option>
             <option value="12">12 ply</option>
+            <option value="16">16 ply</option>
+            <option value="20" selected>20 ply</option>
+            <option value="30">30 ply</option>
+            <option value="45">45 ply</option>
           </select>
-          <label class="field-label" for="time-select">THINKING TIME <span id="time-note">5 SEC</span></label>
+          <label class="field-label" for="time-select">TIME LIMIT <span id="time-note">5 SEC</span></label>
           <select id="time-select">
+            <option value="3">3 seconds</option>
             <option value="5" selected>5 seconds</option>
             <option value="10">10 seconds</option>
             <option value="15">15 seconds</option>
+            <option value="20">20 seconds</option>
           </select>
 
           <div class="panel-actions">
@@ -100,15 +117,14 @@
 
           <div class="analysis-card">
             <div class="analysis-heading">
-              <div><p class="eyebrow">POSITION INSIGHT</p><h3>Board evaluation</h3></div>
+              <div><p class="eyebrow">ANALYSIS</p><h3>Position evaluation</h3></div>
               <span class="analysis-icon" aria-hidden="true">⌁</span>
             </div>
-            <div class="eval-readout"><strong id="eval-number">+0.0</strong><span id="eval-description">Even position</span></div>
-            <button class="analyze-button" id="analyze" type="button"><span>✦</span> Predict best move</button>
+            <div class="eval-readout"><strong id="eval-number">+0.0</strong><span id="eval-description">Equal</span></div>
+            <button class="analyze-button" id="analyze" type="button">Analyze position</button>
             <div class="prediction" id="prediction" aria-live="polite">
-              <span class="prediction-label">BEST MOVE</span>
-              <strong id="best-move">—</strong>
-              <span id="best-move-detail">Ask Deffish to analyze the position</span>
+              <span class="prediction-label">BEST LINES</span>
+              <div id="best-lines" class="best-lines"><span class="empty-lines">Analyze to see candidate moves.</span></div>
             </div>
           </div>
 
@@ -116,10 +132,9 @@
             <div class="moves-heading"><h3>Moves</h3><span id="move-count">0 plies</span></div>
             <ol id="move-list" aria-label="Move history"><li class="empty-moves">Your game starts here.</li></ol>
           </div>
-          <p class="disclaimer">Classical Stockfish 10 · no NNUE · runs locally</p>
         </aside>
       </section>
-      <footer><span>DEFFISH CHESS ENGINE</span><span><a href="./stockfish/NOTICE.txt">STOCKFISH SOURCE & LICENSE</a> · MADE FOR THE LOVE OF THE GAME <span class="footer-heart">♥</span></span></footer>
+      <footer><span>DEFFISH</span><span><a href="./stockfish/NOTICE.txt">Open-source licenses</a></span></footer>
     </main>
   </body>
 </html>

@@ -14,6 +14,6 @@ python main.py test
 python main.py play --depth 3
 ```
 
-The browser app uses the locally bundled Stockfish 10 classical engine in
-`../docs/stockfish/`. This Python prototype intentionally does not download or
-load models, use a remote engine service, or include neural-network training.
+The browser app uses the locally bundled Deffish engine. This Python prototype
+intentionally does not download models, use a remote engine service, or include
+neural-network training.

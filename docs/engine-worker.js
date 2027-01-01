@@ -22,13 +22,22 @@ function parseInfo(line, request) {
   if (!Number.isFinite(depth) || scoreIndex < 0) return;
   const score = scoreFromUci(tokens[scoreIndex + 1], tokens[scoreIndex + 2]);
   const pvIndex = tokens.indexOf("pv");
-  const pv = pvIndex >= 0 ? tokens[pvIndex + 1] : null;
+  const pv = pvIndex >= 0 ? tokens.slice(pvIndex + 1).map(parseMove).filter(Boolean) : [];
+  const rankIndex = tokens.indexOf("multipv");
+  const rank = rankIndex >= 0 ? Number(tokens[rankIndex + 1]) : 1;
+  if (request.infoDepth !== depth) {
+    request.lines = new Map();
+    request.infoDepth = depth;
+  }
+  request.lines.set(rank, { rank, score, pv });
+  const candidates = [...request.lines.values()].sort((a, b) => a.rank - b.rank);
   request.progress = {
     depth,
     maxDepth: request.maxDepth,
     nodes: Number.isFinite(nodes) ? nodes : 0,
-    score,
-    bestMove: pv ? parseMove(pv) : null,
+    score: candidates[0]?.score ?? score,
+    bestMove: candidates[0]?.pv[0] ?? null,
+    candidates,
   };
   if (request.action === "search") {
     self.postMessage({ id: request.id, type: "progress", progress: request.progress });
@@ -49,7 +58,7 @@ function finishRequest(line) {
   if (!request) return;
   activeRequest = null;
   const move = parseMove(line.trim().split(/\s+/)[1]);
-  const progress = request.progress || { depth: 0, maxDepth: request.maxDepth, nodes: 0, score: 0 };
+  const progress = request.progress || { depth: 0, maxDepth: request.maxDepth, nodes: 0, score: 0, candidates: [] };
   self.postMessage({
     id: request.id,
     result: request.action === "evaluate"
@@ -59,48 +68,35 @@ function finishRequest(line) {
         score: progress.score,
         nodes: progress.nodes,
         depth: progress.depth,
+        candidates: progress.candidates,
         elapsedMs: Date.now() - request.startedAt,
       },
   });
   runNext();
 }
 
-function finishEvaluation(line) {
-  const request = activeRequest;
-  const match = /^Total evaluation:\s*([+-]?\d+(?:\.\d+)?) \(white side\)$/.exec(line);
-  if (!request || !match) return;
-  const whiteScore = Math.round(Number(match[1]) * 100);
-  const turn = request.fen.split(/\s+/)[1] === "w"
-    ? (request.moves.length % 2 ? "b" : "w")
-    : (request.moves.length % 2 ? "w" : "b");
-  activeRequest = null;
-  self.postMessage({ id: request.id, result: turn === "w" ? whiteScore : -whiteScore });
-  runNext();
-}
-
 function runNext() {
   if (!engineReady || activeRequest || !pending.length) return;
   const request = pending.shift();
-  activeRequest = { ...request, startedAt: Date.now(), progress: null };
+  activeRequest = { ...request, startedAt: Date.now(), progress: null, lines: new Map() };
+  send(`setoption name Skill Level value ${request.action === "search" && request.mode === "play" ? request.skillLevel : 20}`);
+  send(`setoption name MultiPV value ${request.action === "search" && request.mode === "analysis" ? 3 : 1}`);
+  send(`setoption name UCI_AnalyseMode value ${request.mode === "analysis"}`);
   send(`position fen ${request.fen}${request.moves.length ? ` moves ${request.moves.join(" ")}` : ""}`);
-  send(request.action === "evaluate" ? "eval" : `go movetime ${request.timeMs} depth ${request.maxDepth}`);
+  send(request.action === "evaluate" ? "go depth 1" : `go movetime ${request.timeMs} depth ${request.maxDepth}`);
 }
 
 engine.addEventListener("message", (event) => {
   const line = String(event.data).trim();
   if (line === "uciok") {
     send("setoption name Hash value 16");
-    send("setoption name Skill Level value 20");
-    send("setoption name UCI_AnalyseMode value true");
     send("setoption name Move Overhead value 0");
     send("setoption name Minimum Thinking Time value 0");
     send("isready");
   } else if (line === "readyok") {
     engineReady = true;
-    self.postMessage({ type: "ready", engine: "Stockfish 10 · classical evaluation (NNUE disabled)" });
+    self.postMessage({ type: "ready", engine: "Deffish" });
     runNext();
-  } else if (activeRequest?.action === "evaluate" && line.startsWith("Total evaluation:")) {
-    finishEvaluation(line);
   } else if (activeRequest && line.startsWith("info ")) {
     parseInfo(line, activeRequest);
   } else if (activeRequest && line.startsWith("bestmove ")) {
@@ -109,7 +105,7 @@ engine.addEventListener("message", (event) => {
 });
 
 engine.addEventListener("error", (event) => {
-  const error = event.message || "Stockfish worker failed to load.";
+  const error = event.message || "Deffish could not start.";
   if (activeRequest) self.postMessage({ id: activeRequest.id, error });
   for (const request of pending.splice(0)) self.postMessage({ id: request.id, error });
   activeRequest = null;
@@ -122,8 +118,10 @@ self.addEventListener("message", (event) => {
     ...request,
     fen: String(request.fen),
     moves: Array.isArray(request.moves) ? request.moves : [],
-    maxDepth: Math.max(1, Math.min(12, Math.trunc(Number(request.maxDepth) || 12))),
-    timeMs: Math.max(1000, Math.min(15000, Number(request.timeMs) || 5000)),
+    mode: request.mode === "analysis" ? "analysis" : "play",
+    skillLevel: Math.max(1, Math.min(20, Math.trunc(Number(request.skillLevel) || 10))),
+    maxDepth: Math.max(1, Math.min(45, Math.trunc(Number(request.maxDepth) || 20))),
+    timeMs: Math.max(1000, Math.min(20000, Number(request.timeMs) || 5000)),
   });
   runNext();
 });
