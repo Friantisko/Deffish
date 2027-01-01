@@ -1,0 +1,6 @@
+Corresponding source for Stockfish.js 10.0.2.
+Upstream tag: https://github.com/nmrugg/stockfish.js/tree/v10.0.2
+Pinned source commit: 8e50b722353b5fc111b240ea060e872b8b97f42e
+The source files in this directory are copied unmodified from that revision.
+The worker and WASM build used by Deffish are copied unmodified from src/stockfish.js and src/stockfish.wasm.
+GNU GPL v3 is included as ../Copying.txt.

@@ -1,28 +1,27 @@
 # Deffish
 
-Deffish is an experimental, rule-based chess engine. Play it in the browser,
-or use the separate Python command-line prototype.
+Deffish is a browser chess app backed by a locally bundled Stockfish 10
+classical engine. Its search and evaluation run on the user's device in Web
+Workers; the app makes no chess-engine API calls and ships no neural model.
 
-## Play on GitHub Pages
+## Browser app
 
-The website is published from the `docs/` folder on `main`. In
-**Settings → Pages → Build and deployment**, select **Deploy from a branch**,
-then choose `main` and `/docs`. The site supports click-to-move and
-drag-and-drop, playing as either color, move undo, board evaluation,
-best-move prediction, and loading custom positions with FEN. Its browser
-engine uses handcrafted centipawn evaluation and iterative-deepening
-negamax/alpha-beta search in a web worker, with quiescence search, a Zobrist
-transposition table, move ordering, null-move pruning, and late-move
-reductions. Choose a maximum depth of 8, 10, or 12 and a 5, 10, or 15 second
-time budget; completed iterations report live depth, nodes, and evaluation.
-The requested maximum depth is a ceiling, not a guarantee that the engine
-will reach it within the selected time.
+GitHub Pages publishes `docs/` from `main`. The UI supports click/drag moves,
+both player colors, undo, FEN positions, position evaluation, and best-move
+analysis. The engine is the vendored Stockfish 10.0.2 UCI/WASM build with its
+classical evaluator (NNUE disabled). Configure a maximum depth of 8, 10, or 12
+and 5, 10, or 15 seconds of search time. UCI iteration updates provide live
+depth, node count, score, and principal variation. The full corresponding
+Stockfish source, pinned upstream revision, and GPL v3 are under
+[`docs/stockfish/`](docs/stockfish/).
 
-To test a position, paste its FEN into **Test Position**, choose **Load**, and
-select **Predict best move**. To play, choose a color and make moves on the
-board; Deffish replies automatically.
+`chess.js` is also bundled locally under `docs/vendor/`; the app does not load
+runtime scripts, fonts, or model weights from a CDN.
 
-## Run the Python engine
+## Python learning prototype
 
-See [`chess_engine_prototype/README_V04.txt`](chess_engine_prototype/README_V04.txt)
-for setup and command-line instructions for the separate Python prototype.
+`chess_engine_prototype/` is a separate, deliberately small handcrafted
+Python search prototype. It is not the browser engine or a 2000-Elo claim.
+Install `requirements.txt`, then run `python main.py test` or
+`python main.py play`. Neural-network training, checkpoints, and unused
+prototype assets were removed.

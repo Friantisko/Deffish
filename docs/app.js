@@ -1,4 +1,4 @@
-import { Chess } from "chess.js";
+import { Chess } from "./vendor/chess.js";
 
 const PIECES = {
   K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
@@ -14,6 +14,7 @@ const state = {
   targets: [],
   lastMove: null,
   hint: null,
+  startFen: game.fen(),
   searchProgress: null,
   busy: false,
 };
@@ -29,6 +30,12 @@ let nextRequestId = 1;
 
 engineWorker.addEventListener("message", (event) => {
   const { id, type, result, error, progress } = event.data;
+  if (type === "ready") {
+    document.querySelector("#opponent-model").textContent = event.data.engine;
+    document.querySelector("#engine-hint").textContent = "Stockfish 10's classical evaluation runs entirely on this device.";
+    refreshEvaluation();
+    return;
+  }
   const request = engineRequests.get(id);
   if (!request) return;
   if (type === "progress") {
@@ -52,21 +59,23 @@ engineWorker.addEventListener("error", (event) => {
   render();
 });
 
-function requestEngine(action, fen = game.fen()) {
+function requestEngine(action) {
   return new Promise((resolve, reject) => {
     const id = nextRequestId++;
     engineRequests.set(id, { resolve, reject });
     engineWorker.postMessage({
       id,
       action,
-      fen,
+      fen: state.startFen,
+      moves: game.history({ verbose: true }).map((move) =>
+        `${move.from}${move.to}${move.promotion || ""}`),
       maxDepth: Number(depthSelect.value),
       timeMs: Number(timeSelect.value) * 1000,
     });
   });
 }
 
-function getModelLabel() { return "Rule-based · iterative deepening"; }
+function getModelLabel() { return "Stockfish 10 · classical"; }
 
 function squareName(row, col) {
   return `${"abcdefgh"[col]}${8 - row}`;
@@ -195,10 +204,13 @@ function updateEvaluation(score = 0) {
 }
 
 async function refreshEvaluation() {
-  if (game.isGameOver()) return;
+  if (game.isGameOver()) {
+    updateEvaluation(game.isCheckmate() ? -MATE : 0);
+    return;
+  }
   const position = game.fen();
   try {
-    const score = await requestEngine("evaluate", position);
+    const score = await requestEngine("evaluate");
     if (game.fen() === position) updateEvaluation(score);
   } catch (error) {
     document.querySelector("#game-status").textContent = `Evaluation error: ${error.message}`;
@@ -343,6 +355,7 @@ boardElement.addEventListener("drop", (event) => {
 
 document.querySelector("#new-game").addEventListener("click", () => {
   game.reset();
+  state.startFen = game.fen();
   state.selected = null;
   state.targets = [];
   state.lastMove = null;
@@ -350,6 +363,7 @@ document.querySelector("#new-game").addEventListener("click", () => {
   updateEvaluation(0);
   document.querySelector("#best-move").textContent = "—";
   document.querySelector("#best-move-detail").textContent = "Ask Deffish to analyze the position";
+  refreshEvaluation();
   render();
   if (state.player === "b") window.setTimeout(playEngineMove, 80);
 });
@@ -358,13 +372,14 @@ document.querySelector("#load-position").addEventListener("click", () => {
   try {
     const position = new Chess(fenInput.value.trim());
     game.load(position.fen());
+    state.startFen = game.fen();
     state.selected = null;
     state.targets = [];
     state.lastMove = null;
     state.hint = null;
     document.querySelector("#best-move").textContent = "—";
     document.querySelector("#best-move-detail").textContent = "Ask Deffish to analyze the position";
-    if (game.turn() === state.player) refreshEvaluation();
+    refreshEvaluation();
     fenMessage.textContent = `Position loaded. ${game.turn() === "w" ? "White" : "Black"} to move.`;
     render();
     if (!game.isGameOver() && game.turn() !== state.player) window.setTimeout(playEngineMove, 80);
@@ -396,6 +411,7 @@ document.querySelectorAll(".side-choice").forEach((button) => {
     state.flipped = state.player === "b";
     document.querySelectorAll(".side-choice").forEach((choice) => choice.classList.toggle("is-active", choice === button));
     game.reset();
+    state.startFen = game.fen();
     state.lastMove = null;
     state.hint = null;
     state.selected = null;
@@ -403,6 +419,7 @@ document.querySelectorAll(".side-choice").forEach((button) => {
     document.querySelector("#best-move").textContent = "—";
     document.querySelector("#best-move-detail").textContent = "Ask Deffish to analyze the position";
     updateEvaluation(0);
+    refreshEvaluation();
     render();
     if (state.player === "b") window.setTimeout(playEngineMove, 80);
   });
@@ -417,4 +434,3 @@ analyzeButton.addEventListener("click", analyze);
 
 updateEvaluation(0);
 render();
-refreshEvaluation();

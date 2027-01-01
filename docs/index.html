@@ -7,17 +7,7 @@
     <meta name="description" content="Play Deffish, a small experimental chess engine, right in your browser.">
     <link rel="icon" href="data:,">
     <title>Deffish — chess, with a little bite</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="./style.css">
-    <script type="importmap">
-      {
-        "imports": {
-          "chess.js": "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm"
-        }
-      }
-    </script>
     <script type="module" src="./app.js"></script>
   </head>
   <body>
@@ -36,7 +26,7 @@
           <p class="eyebrow">YOUR NEXT OPPONENT IS READY</p>
           <h1>Make a move.<br><em>See what happens.</em></h1>
         </div>
-        <p class="intro-copy">A curious little rule-based chess engine.<br>Set the search limits, then take it on.</p>
+        <p class="intro-copy">A classical Stockfish engine, running locally.<br>Set the search limits, then take it on.</p>
       </section>
 
       <section class="play-layout" aria-label="Chess game">
@@ -44,7 +34,7 @@
           <div class="board-heading">
             <div class="opponent">
               <span class="avatar" aria-hidden="true">♟</span>
-              <div><strong id="opponent-name">Deffish</strong><span id="opponent-model">Rule-based · iterative deepening</span></div>
+              <div><strong id="opponent-name">Deffish</strong><span id="opponent-model">Loading local Stockfish…</span></div>
             </div>
             <div class="turn-badge" id="turn-badge"><span></span> YOUR TURN</div>
           </div>
@@ -75,7 +65,7 @@
           </div>
 
           <label class="field-label">ENGINE</label>
-          <p class="field-hint" id="engine-hint">Rule-based evaluation and search run locally in a web worker.</p>
+          <p class="field-hint" id="engine-hint">Starting the bundled classical Stockfish engine locally.</p>
 
           <label class="field-label" for="side-select">PLAY AS</label>
           <div class="side-picker">
@@ -126,10 +116,10 @@
             <div class="moves-heading"><h3>Moves</h3><span id="move-count">0 plies</span></div>
             <ol id="move-list" aria-label="Move history"><li class="empty-moves">Your game starts here.</li></ol>
           </div>
-          <p class="disclaimer">A learning project, not a grandmaster. Have fun.</p>
+          <p class="disclaimer">Classical Stockfish 10 · no NNUE · runs locally</p>
         </aside>
       </section>
-      <footer><span>DEFFISH CHESS ENGINE</span><span>MADE FOR THE LOVE OF THE GAME <span class="footer-heart">♥</span></span></footer>
+      <footer><span>DEFFISH CHESS ENGINE</span><span><a href="./stockfish/NOTICE.txt">STOCKFISH SOURCE & LICENSE</a> · MADE FOR THE LOVE OF THE GAME <span class="footer-heart">♥</span></span></footer>
     </main>
   </body>
 </html>

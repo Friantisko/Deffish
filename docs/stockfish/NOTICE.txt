@@ -1,0 +1,5 @@
+Stockfish.js 10.0.2 (GNU GPL v3)
+Upstream: https://github.com/nmrugg/stockfish.js/tree/v10.0.2
+Pinned source commit: 8e50b722353b5fc111b240ea060e872b8b97f42e
+The worker and WASM binary are unmodified upstream build outputs.
+Corresponding C++ source and GNU GPL are included in source/ and Copying.txt.
