@@ -4,7 +4,6 @@ const PIECES = {
   K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
   k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟",
 };
-const MATE = 100000;
 const boardElement = document.querySelector("#board");
 const game = new Chess();
 const state = {
@@ -30,6 +29,7 @@ const state = {
   consumeClick: false,
   startFen: game.fen(),
   searchProgress: null,
+  liveStats: null,
   resultStatus: null,
   busy: false,
 };
@@ -60,7 +60,9 @@ engineWorker.addEventListener("message", (event) => {
   if (!request) return;
   if (type === "progress") {
     state.searchProgress = progress;
+    state.liveStats = progress;
     updateEvaluation(progress.score);
+    renderLiveStats();
     if (state.mode === "analysis") {
       state.candidates = progress.candidates || [];
       renderCandidates();
@@ -75,7 +77,14 @@ engineWorker.addEventListener("message", (event) => {
   engineRequests.delete(id);
   state.searchProgress = null;
   if (error) request.reject(new Error(error));
-  else request.resolve(result);
+  else {
+    if (result?.score) {
+      state.liveStats = result;
+      updateEvaluation(result.score);
+      renderLiveStats();
+    }
+    request.resolve(result);
+  }
 });
 
 engineWorker.addEventListener("error", (event) => {
@@ -392,7 +401,7 @@ function renderCandidates() {
     san.textContent = `${game.turn() === "w" ? "1." : "1..."} ${firstMove.san}`;
     const score = document.createElement("span");
     score.className = "candidate-score";
-    score.textContent = scoreText(game.turn() === "w" ? candidate.score : -candidate.score);
+    score.textContent = scoreText(candidate.score);
     const pv = document.createElement("span");
     pv.className = "candidate-pv";
     pv.textContent = variationText(candidate.pv);
@@ -463,11 +472,13 @@ function statusText() {
 }
 
 function scoreText(score) {
-  if (Math.abs(score) >= MATE - 1000) {
-    const moves = Math.max(1, Math.ceil((MATE - Math.abs(score)) / 2));
-    return `${score > 0 ? "Mate" : "Mated"} in ${moves}`;
+  if (score?.type === "mate") {
+    const moves = Math.abs(score.value);
+    return `${score.winning ? "+" : "-"}M${moves}`;
   }
-  return `${score >= 0 ? "+" : ""}${(score / 100).toFixed(1)}`;
+  const cp = typeof score === "number" ? score : score?.value ?? 0;
+  const pawns = cp / 100;
+  return `${pawns > 0 ? "+" : ""}${pawns.toFixed(1)}`;
 }
 
 function normalizedOpeningFen(fen) {
@@ -520,14 +531,17 @@ function findCurrentOpening() {
 }
 
 function evalDescription(score) {
-  if (Math.abs(score) > MATE - 1000) return score > 0 ? "Winning by force" : "Losing by force";
-  return score > 150 ? "White is better" : score < -150 ? "Black is better" : "Equal";
+  if (score?.type === "mate") return score.winning ? "White mates" : "Black mates";
+  const cp = typeof score === "number" ? score : score?.value ?? 0;
+  return cp > 150 ? "White is better" : cp < -150 ? "Black is better" : "Equal";
 }
 
-function updateEvaluation(score = 0) {
-  const whiteScore = game.turn() === "w" ? score : -score;
-  const clamped = Math.max(-1000, Math.min(1000, whiteScore));
-  const whiteShare = Math.max(0, Math.min(100, 50 + clamped / 20));
+function updateEvaluation(whiteScore = { type: "cp", value: 0 }) {
+  const isMate = whiteScore?.type === "mate";
+  const cp = typeof whiteScore === "number" ? whiteScore : whiteScore?.value ?? 0;
+  const whiteShare = isMate
+    ? whiteScore.winning ? 100 : 0
+    : 50 + 50 * Math.tanh(cp / 400);
   document.querySelector("#eval-fill").style.height = `${whiteShare}%`;
   document.querySelector(".eval-track").setAttribute("aria-valuenow", String(Math.round(whiteShare)));
   document.querySelector("#eval-label").textContent = scoreText(whiteScore);
@@ -535,10 +549,24 @@ function updateEvaluation(score = 0) {
   document.querySelector("#eval-description").textContent = evalDescription(whiteScore);
 }
 
+function renderLiveStats() {
+  const live = state.liveStats;
+  document.querySelector("#live-eval").textContent = live?.score ? scoreText(live.score) : "0.0";
+  document.querySelector("#live-depth").textContent = Number.isFinite(live?.depth) ? String(live.depth) : "—";
+  document.querySelector("#live-nps").textContent = Number.isFinite(live?.nps) && live.nps > 0
+    ? live.nps.toLocaleString()
+    : "—";
+  document.querySelector("#live-pv").textContent = live?.candidates?.[0]?.pv?.length
+    ? variationText(live.candidates[0].pv)
+    : "—";
+}
+
 async function refreshEvaluation() {
   if (state.mode !== "play") return;
   if (game.isGameOver()) {
-    updateEvaluation(game.isCheckmate() ? -MATE : 0);
+    updateEvaluation(game.isCheckmate()
+      ? { type: "mate", value: 0, winning: game.turn() === "b" }
+      : { type: "cp", value: 0 });
     return;
   }
   const position = game.fen();
@@ -660,7 +688,7 @@ async function playEngineMove() {
     if (result.move.promotion) specification.promotion = result.move.promotion;
     const move = game.move(specification);
     state.lastMove = [move.from, move.to];
-    updateEvaluation(-result.score);
+    updateEvaluation(result.score);
     state.candidates = [];
     renderCandidates();
     state.resultStatus = `Deffish played ${move.san} · depth ${result.depth} · ${(result.elapsedMs / 1000).toFixed(1)}s`;
@@ -825,9 +853,11 @@ function resetAnalysis() {
   state.selected = null;
   state.targets = [];
   state.searchProgress = null;
+  state.liveStats = null;
   state.resultStatus = null;
   state.analysisStarted = false;
   state.editorFrom = null;
+  renderLiveStats();
   renderCandidates();
 }
 

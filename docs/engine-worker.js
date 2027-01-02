@@ -7,20 +7,33 @@ function send(command) {
   engine.postMessage(command);
 }
 
-function scoreFromUci(type, value) {
+function scoreFromUci(type, value, rootTurn) {
   const score = Number(value);
-  if (type === "cp") return score;
-  if (score === 0) return -100000;
-  return Math.sign(score) * (100000 - Math.abs(score) * 2);
+  if (!Number.isFinite(score) || !["cp", "mate"].includes(type)) return null;
+  if (type === "mate") {
+    const rootWinning = score === 0 ? false : score > 0;
+    return {
+      type: "mate",
+      value: Math.abs(score),
+      winning: rootTurn === "w" ? rootWinning : !rootWinning,
+    };
+  }
+  return { type: "cp", value: rootTurn === "w" ? score : -score };
 }
 
 function parseInfo(line, request) {
   const tokens = line.trim().split(/\s+/);
-  const depth = Number(tokens[tokens.indexOf("depth") + 1]);
-  const nodes = Number(tokens[tokens.indexOf("nodes") + 1]);
+  const tokenValue = (name) => {
+    const index = tokens.indexOf(name);
+    return index >= 0 ? tokens[index + 1] : null;
+  };
+  const depth = Number(tokenValue("depth"));
+  const nodes = Number(tokenValue("nodes"));
+  const nps = Number(tokenValue("nps"));
   const scoreIndex = tokens.indexOf("score");
   if (!Number.isFinite(depth) || scoreIndex < 0) return;
-  const score = scoreFromUci(tokens[scoreIndex + 1], tokens[scoreIndex + 2]);
+  const score = scoreFromUci(tokens[scoreIndex + 1], tokens[scoreIndex + 2], request.rootTurn);
+  if (!score) return;
   const pvIndex = tokens.indexOf("pv");
   const pv = pvIndex >= 0 ? tokens.slice(pvIndex + 1).map(parseMove).filter(Boolean) : [];
   const rankIndex = tokens.indexOf("multipv");
@@ -35,6 +48,7 @@ function parseInfo(line, request) {
     depth,
     maxDepth: request.maxDepth,
     nodes: Number.isFinite(nodes) ? nodes : 0,
+    nps: Number.isFinite(nps) ? nps : 0,
     score: candidates[0]?.score ?? score,
     bestMove: candidates[0]?.pv[0] ?? null,
     candidates,
@@ -58,7 +72,7 @@ function finishRequest(line) {
   if (!request) return;
   activeRequest = null;
   const move = parseMove(line.trim().split(/\s+/)[1]);
-  const progress = request.progress || { depth: 0, maxDepth: request.maxDepth, nodes: 0, score: 0, candidates: [] };
+  const progress = request.progress || { depth: 0, maxDepth: request.maxDepth, nodes: 0, nps: 0, score: { type: "cp", value: 0 }, candidates: [] };
   self.postMessage({
     id: request.id,
     result: request.action === "evaluate"
@@ -67,6 +81,7 @@ function finishRequest(line) {
         move,
         score: progress.score,
         nodes: progress.nodes,
+        nps: progress.nps,
         depth: progress.depth,
         candidates: progress.candidates,
         elapsedMs: Date.now() - request.startedAt,
@@ -78,7 +93,9 @@ function finishRequest(line) {
 function runNext() {
   if (!engineReady || activeRequest || !pending.length) return;
   const request = pending.shift();
-  activeRequest = { ...request, startedAt: Date.now(), progress: null, lines: new Map() };
+  let rootTurn = request.fen.split(/\s+/)[1] === "b" ? "b" : "w";
+  if (request.moves.length % 2) rootTurn = rootTurn === "w" ? "b" : "w";
+  activeRequest = { ...request, rootTurn, startedAt: Date.now(), progress: null, lines: new Map() };
   send(`setoption name Skill Level value ${request.mode === "play" ? request.skillLevel : 20}`);
   send(`setoption name MultiPV value ${request.mode === "analysis" ? 5 : 1}`);
   send(`setoption name UCI_AnalyseMode value ${request.mode === "analysis"}`);
