@@ -1,8 +1,6 @@
 # Deffish
 
-Deffish is a browser chess app with a locally bundled, rule-based engine. Its
-search and evaluation run on the user's device in Web Workers; the app makes
-no chess-engine API calls.
+Deffish is a strong browser chess app with a rule based chess engine.
 
 ## Browser app
 
@@ -24,10 +22,3 @@ Opening names are matched offline from the bundled
 in `docs/openings.tsv`. The data is released under CC0; see
 `docs/openings-COPYING.txt`.
 
-## Python learning prototype
-
-`chess_engine_prototype/` is a separate, deliberately small handcrafted
-Python search prototype. It is not the browser engine or a 2000-Elo claim.
-Install `requirements.txt`, then run `python main.py test` or
-`python main.py play`. Neural-network training, checkpoints, and unused
-prototype assets were removed.
