@@ -45,6 +45,9 @@ const editorTurn = document.querySelector("#editor-turn");
 const palette = document.querySelector("#piece-palette");
 const engineWorker = new Worker("./engine-worker.js", { type: "module" });
 const engineRequests = new Map();
+const openingsByFen = new Map();
+const openingsByHistory = new Map();
+let openingLoadError = null;
 let nextRequestId = 1;
 
 engineWorker.addEventListener("message", (event) => {
@@ -467,6 +470,55 @@ function scoreText(score) {
   return `${score >= 0 ? "+" : ""}${(score / 100).toFixed(1)}`;
 }
 
+function normalizedOpeningFen(fen) {
+  return fen.trim().split(/\s+/).slice(0, 4).join(" ");
+}
+
+function rememberOpening(index, key, opening) {
+  const previous = index.get(key);
+  if (!previous || opening.ply > previous.ply) index.set(key, opening);
+}
+
+async function loadOpeningDatabase() {
+  const response = await fetch("./openings.tsv");
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const lines = (await response.text()).trim().split(/\r?\n/);
+  if (lines.shift() !== "eco\tname\tmoves") {
+    throw new Error("Opening database has an invalid format.");
+  }
+
+  for (const line of lines) {
+    const [eco, name, moves] = line.split("\t");
+    if (!eco || !name || !moves) throw new Error("Opening database contains an incomplete entry.");
+    const position = new Chess();
+    const moveHistory = [];
+    for (const san of moves.split(/\s+/)) {
+      const move = position.move(san);
+      if (!move) throw new Error(`Invalid opening move in ${eco} ${name}.`);
+      moveHistory.push(`${move.from}${move.to}${move.promotion || ""}`);
+    }
+    const opening = { eco, name, ply: moveHistory.length };
+    rememberOpening(openingsByFen, normalizedOpeningFen(position.fen()), opening);
+    rememberOpening(openingsByHistory, moveHistory.join(" "), opening);
+  }
+}
+
+function findCurrentOpening() {
+  if (!openingsByFen.size) return null;
+  const position = new Chess(state.startFen);
+  let opening = openingsByFen.get(normalizedOpeningFen(position.fen())) || null;
+  const standardStart = normalizedOpeningFen(state.startFen) === normalizedOpeningFen(new Chess().fen());
+  const history = [];
+  for (const move of game.history({ verbose: true })) {
+    position.move({ from: move.from, to: move.to, promotion: move.promotion });
+    history.push(`${move.from}${move.to}${move.promotion || ""}`);
+    opening = openingsByFen.get(normalizedOpeningFen(position.fen())) ||
+      (standardStart ? openingsByHistory.get(history.join(" ")) : null) ||
+      opening;
+  }
+  return opening;
+}
+
 function evalDescription(score) {
   if (Math.abs(score) > MATE - 1000) return score > 0 ? "Winning by force" : "Losing by force";
   return score > 150 ? "White is better" : score < -150 ? "Black is better" : "Equal";
@@ -502,6 +554,12 @@ function render() {
   renderBoard();
   renderHistory();
   renderTurn();
+  const openingLabel = document.querySelector("#opening-label");
+  const opening = findCurrentOpening();
+  openingLabel.textContent = openingLoadError
+    ? "Opening names unavailable"
+    : opening ? `${opening.eco} · ${opening.name}` : "";
+  openingLabel.title = openingLoadError ? openingLoadError.message : "";
   document.querySelector("#opponent-name").textContent = state.mode === "analysis" ? "Analysis" : "Deffish";
   document.querySelector("#opponent-model").textContent = state.mode === "analysis" ? "Explore both sides" : `Skill ${skillLevel.value} / 20`;
   document.querySelector("#mode-play").classList.toggle("is-active", state.mode === "play");
@@ -924,3 +982,9 @@ renderPalette();
 updateEvaluation(0);
 render();
 refreshEvaluation();
+loadOpeningDatabase()
+  .then(() => render())
+  .catch((error) => {
+    openingLoadError = error;
+    render();
+  });

@@ -19,6 +19,11 @@ license notices are bundled in the repository.
 `chess.js` is also bundled locally under `docs/vendor/`; the app does not load
 runtime scripts, fonts, or model weights from a CDN.
 
+Opening names are matched offline from the bundled
+[Lichess chess-openings database](https://github.com/lichess-org/chess-openings)
+in `docs/openings.tsv`. The data is released under CC0; see
+`docs/openings-COPYING.txt`.
+
 ## Python learning prototype
 
 `chess_engine_prototype/` is a separate, deliberately small handcrafted

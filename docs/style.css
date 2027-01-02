@@ -85,7 +85,9 @@ h1 em { color: var(--green); font-weight: 600; }
 .coordinates { position: absolute; display: flex; color: #c1c7b9; font-family: "DM Mono", monospace; font-size: 9px; pointer-events: none; }
 .coordinates-left { top: 0; bottom: 16px; left: 0; width: 11px; flex-direction: column; justify-content: space-around; align-items: center; }
 .coordinates-bottom { right: 0; bottom: 0; left: 16px; justify-content: space-around; }
-.board-caption { min-height: 41px; display: flex; justify-content: space-between; align-items: center; padding-left: 28px; color: #a7afa1; font-size: 11px; }
+.board-caption { min-height: 41px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-left: 28px; color: #a7afa1; font-size: 11px; }
+.caption-status { display: grid; gap: 3px; min-width: 0; }
+.opening-label { color: var(--green); font-family: "DM Mono", monospace; font-size: 9px; }
 .board-tools { display: flex; align-items: center; gap: 12px; }
 .text-button { border: 0; padding: 6px 0 6px 8px; background: transparent; color: #bfc7b8; cursor: pointer; }
 .text-button.is-active { color: var(--green); }
